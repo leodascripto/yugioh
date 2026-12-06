@@ -243,7 +243,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         if (e.target === e.currentTarget && !isSaving) onClose();
       }}
     >
-      <div className="relative w-[min(94%,620px)] max-h-[92dvh] overflow-y-auto overflow-x-hidden bg-[#141210]/95 border-2 border-amber-800/80 rounded-2xl p-[clamp(14px,3vh,28px)] shadow-[0_8px_35px_rgba(0,0,0,0.92)] flex flex-col backdrop-blur-md">
+      <div className="relative w-[min(94%,620px)] max-h-[92%] overflow-y-auto overflow-x-hidden bg-[#141210]/95 border-2 border-amber-800/80 rounded-2xl p-[clamp(14px,3vh,28px)] shadow-[0_8px_35px_rgba(0,0,0,0.92)] flex flex-col backdrop-blur-md">
         {/* Glow atmosférico Dark Stone & Aged Gold */}
         <div className="absolute inset-0 overflow-hidden rounded-2xl pointer-events-none">
           <div className="absolute -top-24 -left-24 w-56 h-56 bg-amber-600/10 rounded-full blur-3xl" />

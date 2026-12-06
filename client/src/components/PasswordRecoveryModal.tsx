@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AUTH_UI_ZOOM, uiZoom } from '../utils/uiScale';
 import { WebGPUBackdrop } from './duel3d/WebGPUBackdrop';
 import { supabase } from '../supabase';
 import {
@@ -114,7 +115,7 @@ export const PasswordRecoveryModal: React.FC<PasswordRecoveryModalProps> = ({
   return (
     <div className="fixed inset-0 bg-black/90 backdrop-blur-md flex items-center justify-center z-50 p-[2.5%] select-none animate-fadeIn overflow-y-auto">
       <WebGPUBackdrop variant="auth" className="z-0" />
-      <div className="w-[min(92%,460px)] max-h-[94dvh] overflow-y-auto overflow-x-hidden bg-[#141210]/95 border-2 border-amber-800/80 rounded-2xl p-[clamp(14px,3.2vh,28px)] shadow-[0_8px_35px_rgba(0,0,0,0.92)] flex flex-col items-center relative z-10 backdrop-blur-md">
+      <div style={uiZoom(AUTH_UI_ZOOM)} className="w-[min(92%,460px)] max-h-[94%] overflow-y-auto overflow-x-hidden bg-[#141210]/95 border-2 border-amber-800/80 rounded-2xl p-[clamp(14px,3.2vh,28px)] shadow-[0_8px_35px_rgba(0,0,0,0.92)] flex flex-col items-center relative z-10 backdrop-blur-md">
         <div className="absolute inset-0 overflow-hidden rounded-2xl pointer-events-none">
           <div className="absolute -top-24 -left-24 w-48 h-48 bg-amber-600/10 rounded-full blur-3xl" />
           <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-amber-700/10 rounded-full blur-3xl" />

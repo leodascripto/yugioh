@@ -5,6 +5,7 @@ import { getUserSettings, UserSettings } from '../utils/settings';
 import { KAIBA_BOT_ICON_ID, UserProfileModel } from '../utils/profileService';
 import { SettingsModal } from './SettingsModal';
 import { ProfileModal } from './ProfileModal';
+import { MENU_UI_ZOOM, uiZoom } from '../utils/uiScale';
 import { SummonerAvatar } from './SummonerAvatar';
 import { WebGPUBackdrop } from './duel3d/WebGPUBackdrop';
 import {
@@ -28,8 +29,6 @@ interface GameMenuProps {
   isGuest?: boolean;
   onProfileUpdated?: (profile: UserProfileModel) => void;
   onPlayVsBot: () => void;
-  /** Opens the Forbidden Memories Free Duel mode (optional so existing callers keep working). */
-  onPlayFreeDuel?: () => void;
   onOpenDeckBuilder: () => void;
   onLogout: () => void;
 }
@@ -43,7 +42,6 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   isGuest = false,
   onProfileUpdated,
   onPlayVsBot,
-  onPlayFreeDuel,
   onOpenDeckBuilder,
   onLogout,
 }) => {
@@ -62,11 +60,6 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   const handleStartDuel = () => {
     soundtrackManager.unlockAudioContext();
     onPlayVsBot();
-  };
-
-  const handleStartFreeDuel = () => {
-    soundtrackManager.unlockAudioContext();
-    onPlayFreeDuel?.();
   };
 
   const handleOpenDeckBuilder = () => {
@@ -99,7 +92,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
       />
 
       {/* 3. Coluna Lateral do Menu no Lado Esquerdo (Proporcional por % para Mobile Horizontal e Desktop) */}
-      <aside className="ygo-menu-panel relative z-10 h-full w-[min(48%,448px)] min-w-[270px] flex flex-col justify-between p-[clamp(10px,2.8vh,32px)] safe-pad-left overflow-y-auto bg-[#141210]/95 border-r border-amber-900/60 shadow-[8px_0_35px_rgba(0,0,0,0.85)] backdrop-blur-md">
+      <aside style={uiZoom(MENU_UI_ZOOM)} className="ygo-menu-panel relative z-10 h-full w-[min(48%,448px)] min-w-[270px] flex flex-col justify-between p-[clamp(10px,2.8vh,32px)] safe-pad-left overflow-y-auto bg-[#141210]/95 border-r border-amber-900/60 shadow-[8px_0_35px_rgba(0,0,0,0.85)] backdrop-blur-md">
         
         {/* Topo: Emblema SVG e Título */}
         <div className="space-y-[clamp(4px,1.4vh,16px)] shrink-0">
@@ -140,41 +133,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <h2 className="text-[clamp(11px,2.1vh,16px)] font-black text-amber-300 group-hover:text-amber-200 font-serif tracking-wide truncate">
-                    {isPt ? 'Duelo Solo (vs Bot)' : 'Solo Duel (vs Bot)'}
-                  </h2>
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[clamp(7.5px,1.25vh,9px)] font-mono font-black uppercase tracking-wider rounded bg-amber-500 text-stone-950 shrink-0">
-                    <BotIcon className="w-2.5 h-2.5" />
-                    <span>KAIBA</span>
-                  </span>
-                </div>
-                <p className="text-[clamp(9px,1.45vh,12px)] text-stone-300/80 mt-0.5 leading-snug line-clamp-1">
-                  {isPt
-                    ? 'Desafie a IA de Seto Kaiba com seu deck principal ativo.'
-                    : 'Challenge Seto Kaiba AI with your active main deck.'}
-                </p>
-              </div>
-            </div>
-            <span className="text-amber-400 group-hover:translate-x-1.5 transition-transform pr-0.5 shrink-0">
-              <ChevronRightIcon className="w-[clamp(14px,2.4vh,20px)] h-[clamp(14px,2.4vh,20px)]" />
-            </span>
-          </button>
-
-          {/* Opção 1b: Free Duel no estilo Forbidden Memories (8 duelistas, Star Chips) */}
-          <button
-            onClick={handleStartFreeDuel}
-            className="ygo-menu-action ygo-menu-action--duel w-full p-[clamp(7px,1.6vh,16px)] rounded-xl sm:rounded-2xl bg-[#1c1917]/90 border border-amber-800/70 hover:border-amber-400 shadow-[0_4px_25px_rgba(0,0,0,0.85)] hover:shadow-[0_4px_30px_rgba(245,158,11,0.25)] transition-all duration-200 group flex items-center justify-between gap-2 text-left cursor-pointer transform hover:-translate-y-0.5 active:scale-[0.99]"
-          >
-            <div className="flex items-center space-x-[clamp(8px,1.4vw,14px)] min-w-0">
-              <SummonerAvatar
-                iconId="dark-magician"
-                nickname="Free Duel"
-                sizeClassName="w-[clamp(32px,6.2vh,54px)] h-[clamp(32px,6.2vh,54px)]"
-                className="group-hover:scale-105 transition-transform"
-              />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h2 className="text-[clamp(11px,2.1vh,16px)] font-black text-amber-300 group-hover:text-amber-200 font-serif tracking-wide truncate">
-                    Free Duel · Forbidden Memories
+                    {isPt ? 'Free Duel · Forbidden Memories' : 'Free Duel · Forbidden Memories'}
                   </h2>
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[clamp(7.5px,1.25vh,9px)] font-mono font-black uppercase tracking-wider rounded bg-amber-500 text-stone-950 shrink-0">
                     <BotIcon className="w-2.5 h-2.5" />
@@ -183,8 +142,8 @@ export const GameMenu: React.FC<GameMenuProps> = ({
                 </div>
                 <p className="text-[clamp(9px,1.45vh,12px)] text-stone-300/80 mt-0.5 leading-snug line-clamp-1">
                   {isPt
-                    ? 'Fusões, equipamentos, armadilhas e loja de Star Chips contra 8 duelistas.'
-                    : 'Fusions, equips, traps and a Star Chip shop against 8 duelists.'}
+                    ? 'Enfrente Teana, Jono ou Seto em duelos no estilo Forbidden Memories.'
+                    : 'Challenge Teana, Jono or Seto in Forbidden Memories-style duels.'}
                 </p>
               </div>
             </div>
@@ -296,6 +255,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
 
       {/* Botão flutuante de Configurações (Engrenagem) no canto inferior direito */}
       <button
+        style={uiZoom(MENU_UI_ZOOM)}
         type="button"
         onClick={() => setIsSettingsOpen(true)}
         aria-label={isPt ? 'Abrir Configurações' : 'Open Settings'}
@@ -310,6 +270,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
       </button>
 
       {/* Modal de Configurações Persistentes */}
+      <div style={uiZoom(MENU_UI_ZOOM)}>
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -332,6 +293,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
           onProfileUpdated?.(updatedProfile);
         }}
       />
+      </div>
     </div>
   );
 };

@@ -64,7 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-[min(90%,440px)] max-h-[92dvh] overflow-y-auto overflow-x-hidden bg-[#141210]/95 border-2 border-amber-800/80 rounded-2xl p-[clamp(14px,3.4vh,30px)] shadow-[0_8px_35px_rgba(0,0,0,0.92)] flex flex-col items-center backdrop-blur-md">
+      <div className="relative w-[min(90%,440px)] max-h-[92%] overflow-y-auto overflow-x-hidden bg-[#141210]/95 border-2 border-amber-800/80 rounded-2xl p-[clamp(14px,3.4vh,30px)] shadow-[0_8px_35px_rgba(0,0,0,0.92)] flex flex-col items-center backdrop-blur-md">
         {/* Glow atmosférico suave Dark Stone & Aged Gold (confinado para não gerar scrollbars) */}
         <div className="absolute inset-0 overflow-hidden rounded-2xl pointer-events-none">
           <div className="absolute -top-24 -left-24 w-48 h-48 bg-amber-600/10 rounded-full blur-3xl" />

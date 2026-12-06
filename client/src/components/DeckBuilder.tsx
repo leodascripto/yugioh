@@ -8,7 +8,7 @@ import {
   updateCustomDeck,
   deleteCustomDeck,
   syncUserDecksWithCloud,
-  getCatalogWithChestCards,
+  getAllCatalogCards,
   CardFilterType,
   isMonsterType,
   isSpellType,
@@ -16,6 +16,7 @@ import {
 } from '../utils/deckStorage';
 import { getUserSettings } from '../utils/settings';
 import { soundFX } from '../utils/soundFX';
+import { getOwnedCopies, loadFMProgress } from '../utils/fmProgress';
 import { WebGPUBackdrop } from './duel3d/WebGPUBackdrop';
 import { Card3DShowcase } from './duel3d/Card3DShowcase';
 import {
@@ -54,9 +55,14 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
   const settings = getUserSettings(userNickname);
   const isPt = settings.language === 'pt';
 
-  // Complete Onda 1 Catalog (493 cards with classic fallback) plus Free Duel chest cards
-  const catalogCards = useMemo(() => getCatalogWithChestCards(userNickname), [userNickname]);
+  // Complete Onda 1 Catalog (493 cards with classic fallback)
+  const catalogCards = useMemo(() => getAllCatalogCards(), []);
   const [decks, setDecks] = useState<DeckModel[]>(() => getAllUserDecks(userNickname));
+  // Forbidden Memories chest: custom decks may only use cards the player owns.
+  const fmProgress = useMemo(() => loadFMProgress(userNickname), [userNickname]);
+  const ownedCopies = useCallback((card: CardData) => getOwnedCopies(fmProgress, card), [fmProgress]);
+  const copyLimit = useCallback((card: CardData) => Math.min(DeckService.MAX_COPIES_PER_CARD, ownedCopies(card)), [ownedCopies]);
+  const [showOnlyOwned, setShowOnlyOwned] = useState(true);
 
   useEffect(() => {
     soundFX.setMuted(settings.soundMuted);
@@ -271,6 +277,20 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
       }
 
       const currentQty = getCardQuantityInDeck(card.id);
+      const owned = ownedCopies(card);
+      if (currentQty >= owned && owned < DeckService.MAX_COPIES_PER_CARD) {
+        showToast(
+          owned === 0
+            ? isPt
+              ? `Você não tem "${card.namePt || card.name}" no baú. Compre na loja de Star Chips (Free Duel).`
+              : `"${card.name}" is not in your chest. Buy it in the Star Chip shop (Free Duel).`
+            : isPt
+            ? `Você só tem ${owned} cópia(s) de "${card.namePt || card.name}" no baú.`
+            : `You only own ${owned} copy(ies) of "${card.name}".`,
+          'warning'
+        );
+        return;
+      }
       if (currentQty >= DeckService.MAX_COPIES_PER_CARD) {
         showToast(
           isPt
@@ -293,7 +313,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
       });
       setHasUnsavedChanges(true);
     },
-    [selectedDeck.isPrebuilt, deckStats.total, getCardQuantityInDeck, isPt, showToast]
+    [selectedDeck.isPrebuilt, deckStats.total, getCardQuantityInDeck, ownedCopies, isPt, showToast]
   );
 
   // Remove 1 copy of a card from the editing deck
@@ -366,6 +386,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
       if (filterType === 'MONSTER' && !isMonsterType(card.type)) return false;
       if (filterType === 'SPELL' && !isSpellType(card.type)) return false;
       if (filterType === 'TRAP' && !isTrapType(card.type)) return false;
+      if (showOnlyOwned && ownedCopies(card) === 0) return false;
 
       if (!q) return true;
       const nameEn = card.name.toLowerCase();
@@ -383,7 +404,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
         attr.includes(q)
       );
     });
-  }, [catalogCards, searchQuery, filterType]);
+  }, [catalogCards, searchQuery, filterType, showOnlyOwned, ownedCopies]);
 
   const renderToastIcon = (tone: ToastTone) => {
     switch (tone) {
@@ -692,17 +713,19 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
             {!selectedDeck.isPrebuilt && (
               <button
                 onClick={() => handleAddCardToDeck(inspectedCard)}
-                disabled={getCardQuantityInDeck(inspectedCard.id) >= DeckService.MAX_COPIES_PER_CARD || deckStats.total >= 60}
+                disabled={getCardQuantityInDeck(inspectedCard.id) >= copyLimit(inspectedCard) || deckStats.total >= 60}
                 className={`py-1.5 rounded-xl font-mono font-black text-xs uppercase tracking-wider border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  getCardQuantityInDeck(inspectedCard.id) >= DeckService.MAX_COPIES_PER_CARD || deckStats.total >= 60
+                  getCardQuantityInDeck(inspectedCard.id) >= copyLimit(inspectedCard) || deckStats.total >= 60
                     ? 'bg-[#1c1917] border-stone-800 text-stone-600 cursor-not-allowed'
                     : 'bg-gradient-to-b from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-stone-950 border-amber-300 shadow-md'
                 }`}
               >
                 <PlusIcon className="w-3.5 h-3.5" />
                 <span>
-                  {getCardQuantityInDeck(inspectedCard.id) >= DeckService.MAX_COPIES_PER_CARD
-                    ? isPt ? 'LIMITE 3/3 ATINGIDO' : 'MAX 3/3 REACHED'
+                  {ownedCopies(inspectedCard) === 0
+                    ? isPt ? 'NÃO ESTÁ NO BAÚ' : 'NOT IN CHEST'
+                    : getCardQuantityInDeck(inspectedCard.id) >= copyLimit(inspectedCard)
+                    ? isPt ? `LIMITE ${copyLimit(inspectedCard)}/${copyLimit(inspectedCard)} ATINGIDO` : `MAX ${copyLimit(inspectedCard)} REACHED`
                     : isPt ? 'ADICIONAR AO DECK (+1)' : 'ADD TO DECK (+1)'}
                 </span>
               </button>
@@ -839,13 +862,19 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                         : `${card.name} (Click to remove 1 copy)`
                     }
                   >
-                    <img
-                      src={card.imageUrl}
-                      alt={card.name}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full aspect-[2/2.8] object-cover"
-                    />
+                    {card.imageUrl ? (
+                      <img
+                        src={card.imageUrl}
+                        alt={card.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full aspect-[2/2.8] object-cover"
+                      />
+                    ) : (
+                      <div className="flex w-full aspect-[2/2.8] items-center justify-center bg-[#241a10] p-1 text-center font-serif text-[9px] font-black text-amber-200/80">
+                        {card.name}
+                      </div>
+                    )}
                     {/* Badge de Quantidade (x1, x2, x3) */}
                     <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-[#141210]/95 border border-amber-500 text-amber-300 font-mono font-black text-[9px] shadow">
                       x{quantity}
@@ -948,6 +977,17 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                   </span>
                 </button>
               ))}
+              <button
+                onClick={() => setShowOnlyOwned((value) => !value)}
+                className={`px-2.5 py-1 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer border ${
+                  showOnlyOwned
+                    ? 'bg-emerald-500 text-stone-950 border-emerald-300 shadow font-black'
+                    : 'bg-[#1c1917] hover:bg-[#292524] text-stone-300 border-amber-900/60'
+                }`}
+                title={isPt ? 'Mostrar só as cartas que você tem no baú' : 'Show only cards in your chest'}
+              >
+                {isPt ? (showOnlyOwned ? 'Só do baú' : 'Todas (ver baú)') : showOnlyOwned ? 'Chest only' : 'All (show chest)'}
+              </button>
             </div>
           </div>
 
@@ -974,14 +1014,15 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3">
                 {filteredCatalog.map((card, index) => {
                   const qtyInDeck = getCardQuantityInDeck(card.id);
-                  const isMaxed = qtyInDeck >= DeckService.MAX_COPIES_PER_CARD;
+                  const owned = ownedCopies(card);
+                  const isMaxed = qtyInDeck >= copyLimit(card);
                   const displayName = isPt ? card.namePt || card.name : card.name;
                   const isInspected = inspectedCard?.id === card.id;
 
                   return (
                     <div
                       key={card.id}
-                      style={{ contentVisibility: 'auto', containIntrinsicSize: '140px 220px' }}
+                      style={{ contentVisibility: 'auto', containIntrinsicSize: '140px 220px', animationDelay: `${Math.min(index, 18) * 24}ms` }}
                       onMouseEnter={() => setInspectedCard(card)}
                       onClick={() => handleAddCardToDeck(card)}
                       className={`ygo-catalog-card ${index >= 18 ? 'ygo-catalog-card--static' : ''} group rounded-xl overflow-hidden bg-[#1c1917] border-2 flex flex-col justify-between transition-all cursor-pointer hover:-translate-y-0.5 shadow-md ${
@@ -993,13 +1034,19 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                       }`}
                     >
                       <div className="relative">
-                        <img
-                          src={card.imageUrl}
-                          alt={displayName}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full aspect-[2/2.8] object-cover transition-transform duration-200 group-hover:scale-[1.03]"
-                        />
+                        {card.imageUrl ? (
+                          <img
+                            src={card.imageUrl}
+                            alt={displayName}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full aspect-[2/2.8] object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                          />
+                        ) : (
+                          <div className="flex w-full aspect-[2/2.8] items-center justify-center bg-[#241a10] p-2 text-center font-serif text-xs font-black text-amber-200/80">
+                            {displayName}
+                          </div>
+                        )}
 
                         {/* Badge de Cópias no Deck (0/3 a 3/3) */}
                         <div
@@ -1011,7 +1058,12 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                               : 'bg-[#141210]/90 text-stone-300 border-stone-600'
                           }`}
                         >
-                          {qtyInDeck}/{DeckService.MAX_COPIES_PER_CARD}
+                          {qtyInDeck}/{copyLimit(card)}
+                        </div>
+
+                        {/* Cópias no baú */}
+                        <div className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-full font-mono font-black text-[clamp(7.5px,1.25vh,9.5px)] border leading-none ${owned > 0 ? 'bg-[#141210]/90 text-amber-200 border-amber-700/70' : 'bg-red-950/90 text-red-200 border-red-700/70'}`}>
+                          {isPt ? 'Baú' : 'Chest'} {owned}
                         </div>
 
                         {/* Tag de Atributo discreta na base esquerda (preserva o título da arte da carta) */}

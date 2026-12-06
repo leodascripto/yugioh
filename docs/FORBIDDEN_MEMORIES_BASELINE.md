@@ -12,7 +12,7 @@ Adicionar um modo Free Duel separado do motor de Yu-Gi-Oh! tradicional que já e
 - Mão inicial com cinco cartas para cada duelista.
 - Compra no início do turno até completar cinco cartas.
 - Cinco zonas de monstros e cinco zonas de magia/armadilha por lado.
-- Uma jogada de carta por turno (uma fusão conta como a jogada do turno).
+- Uma jogada de carta por turno na base atual; a ação de fusão será adicionada pelo módulo separado do Claude.
 - Posicionamento em Ataque/Defesa, inclusive cartas baixadas; mudança de posição enquanto o monstro ainda não atacou.
 - Magias conhecidas podem ser baixadas e ativadas depois no campo; os efeitos ainda são limitados à lista explicitada abaixo.
 - Ataque direto, combate contra Ataque e Defesa, destruição, dano de LP, cemitérios e condições de vitória por LP, deck-out e Exodia.
@@ -64,7 +64,7 @@ Referência de apoio para o conjunto completo de dados e simulação:
 
 ### Catálogo FM e HUD (segunda etapa)
 
-- O construtor de deck continua com o catálogo atual. `getFMCatalogCards` (em `fm-database.ts`) expõe as 722 cartas de FM com nomes, ATK/DEF de FM e imagem pela senha, caso se queira um construtor só de FM no futuro.
+- O construtor de deck (`getAllCatalogCards` em `client/src/utils/deckStorage.ts`) passou a listar as 722 cartas de FM (`getFMCatalogCards`), com nomes e ATK/DEF de FM e imagem pela senha da carta. As 24 cartas sem senha aparecem sem imagem.
 - No Free Duel, `expandUserDeck` mantém só cartas que existem em FM (por senha, depois por nome exato) e converte para os dados de FM; o restante é completado com monstros dos pools, como antes.
 - HUD (`client/src/components/forbidden-memories/`): mão 2D grande com ATK/DEF e estrelas legíveis e números da ordem de fusão; painel de detalhes; diálogo de posição, face e Guardian Star depois de escolher a zona; animação de fusão guiada pelos passos de `resolveFusion`; comparação de combate com o +500; LP animado. Visual próprio do projeto, sem reproduzir a arte do jogo original.
 - Turno da CPU passo a passo (`startOpponentTurn`, `opponentNextAction`, `finishOpponentTurn`; `endPlayerTurn` é a composição deles) para animar cada ação (ataque, defesa, ativação). `previewBattle` e `getEffectiveStats` expõem os valores de combate para a HUD.
@@ -92,7 +92,7 @@ Fonte: `notes/ai-hard-mode-research.md` de krystalgamer/Yu-Gi-Oh-Forbidden-Memor
 - A sorte da IA usa um gerador determinístico derivado da seed da partida, do turno e do tamanho do registro, então o duelo continua reproduzível.
 - Monstros virados (regra do projeto, a nota não define): a CPU baixa para cima em Ataque só quando o monstro vence algum monstro visível do jogador (estrelas incluídas) ou o campo do jogador está vazio; senão baixa virado em Defesa, sem revelar no registro. Os 8 chefes sempre entram para cima. `shouldCpuSetFaceDown` em `cpu-ai.ts`.
 - Ritmo na tela: `startOpponentTurn` devolve `play` (o que a CPU jogou, sem identidade se virada) e `drawn` (estado antes da jogada); a tela mostra "escolhendo uma carta", revela a carta jogada para cima (`FMCardReveal`), anima a fusão da CPU e anuncia cada ataque. Tempos em `CPU_*_MS` no `ForbiddenMemoriesFreeDuel.tsx`.
-- Legibilidade: `client/src/utils/uiScale.ts` aplica `zoom` de CSS só nas camadas de interface (HUD do duelo e escolha de rival a 120%), nunca nos canvases 3D. Dentro dessas camadas, evitar `vh`/`dvh` (crescem junto com o zoom); usar `%` ou `h-full`.
+- Legibilidade: `client/src/utils/uiScale.ts` aplica `zoom` de CSS só nas camadas de interface (menu 150%, cartão de login 140%, HUD do duelo e escolha de rival 120%), nunca nos canvases 3D. Dentro dessas camadas, evitar `vh`/`dvh` (crescem junto com o zoom); usar `%` ou `h-full`.
 - Fora por falta de efeito no motor ou de dado: Swords of Revealing Light, Spellbinding Circle, rituais, terreno natal dos magos, limite de profundidade com deck baixo (byte 2 desconhecido por duelista) e a política de monstros virados da IA (a nota não define); a CPU usa sempre a primeira estrela.
 
 ### Star Chips, novos duelistas e seleção (quarta etapa)
@@ -111,7 +111,7 @@ Fonte: `notes/ai-hard-mode-research.md` de krystalgamer/Yu-Gi-Oh-Forbidden-Memor
 - **Rank conferido no código decompilado** (krystalgamer, `notes/research/the-game.md` §6.1, só fatos): a tabela de dez linhas, a base 50, +2/−40/+40 e as Star Chips (tier + 1) batem com `rank.ts`. "Cartas usadas" é o cursor de compra do baralho (o equivalente a 40 − cartas restantes num deck de 40). Ajuste: "INITIATE FUSION" conta só fusões iniciadas da mão; jogar em cima de um monstro do campo é fusão de campo e não conta.
 - **Preços**: `starchipCost` vem de sg4e/YGOFM-gamedata (MIT), agora exportado por `scripts/import-fm-gamedata.ts`. 600 das 722 cartas estão à venda (10 a 50000); o resto (999999 no disco) não é vendido.
 - **Loja** (`shop.ts`, `FMShop.tsx`): senha de 8 dígitos como no FM, mais catálogo com busca, ordenação e filtro "posso comprar". Cada compra põe 1 cópia no baú (máx. 250 por carta). O saldo tem teto de 999999. O ranking usa as Star Chips ganhas (`earnedStarchips`), que gastar não reduz.
-- **Baú e construtor**: o construtor de decks continua com o próprio catálogo e sem restrição; as cartas de FM do baú que esse catálogo ainda não tem são acrescentadas a ele (`getCatalogWithChestCards` em `client/src/utils/deckStorage.ts`), então uma carta comprada pode entrar no deck pelo construtor.
+- **Baú e construtor**: decks personalizados só aceitam cartas do baú, até `min(3, cópias no baú)`. O filtro "Só do baú" vem ligado. Decks antigos com cartas fora do baú continuam como estão; só não dá para adicionar mais cópias.
 - **Deck inicial** (`starter-deck.ts`): 16+16+4+1 monstros por faixa de ATK+DEF, Dark Hole ou Raigeki, 1 terreno e 1 equipamento, sem 4ª cópia. **Aproximação**: os pesos exatos por carta não são publicados, então cada faixa usa os monstros que a loja vende (319 contra 309 no original) com pesos iguais, e os equipamentos usam os 31 que a loja vende. Os pesos dos terrenos e dos 4 equipamentos mais prováveis são os originais. É sorteado uma vez por apelido e aparece como deck pronto "Deck Inicial (Forbidden Memories)".
 - **Baú inicial**: o deck inicial mais as cartas FM dos decks do Yugi e do Kaiba.
 
@@ -123,8 +123,6 @@ Fonte: `notes/ai-hard-mode-research.md` de krystalgamer/Yu-Gi-Oh-Forbidden-Memor
 - **Magias**: valores do FM (Sparks 50, Hinotama 100, Final Flame 200, Ookazi 500, Tremendous Fire 1000; Mooyan Curry 200, Red Medicine 500, Goblin's Secret Remedy 1000, Soul of the Pure 2000, Dian Keto 5000), Raigeki, Dark Hole, Harpie's Feather Duster, Dragon Capture Jar, Crush Card (ATK impresso 1500+) e as remoções por tipo (Warrior Elimination, Eternal Rest, Stain Storm, Eradicating Aerosol, Breath of Light, Eternal Draught).
 - **IA**: a busca de fusões considera equipamentos; a estratégia C equipa direto quando a fileira de trás está cheia; na fase de campo um equipamento baixado vai para o primeiro monstro em que serve; atrás no placar a ordem é remoção por tipo, Crush Card, Raigeki, armadilha (Widespread Ruin primeiro, Fake Trap por último), Dark Hole; Raigeki quando há ameaça e o jogador tem pelo menos tantos monstros; Feather Duster quando o jogador tem fileira de trás, com a porcentagem de segurar do duelista.
 
-## Próximos passos sugeridos
+## Próxima tarefa para Claude Code
 
-- Efeitos que faltam no motor (Swords of Revealing Light, Spellbinding Circle, rituais).
-- Construtor de deck dedicado às 722 cartas de FM.
-- Confirmar as regras listadas em "Pendências".
+Implementar somente as mecânicas de Guardian Stars e fusão no núcleo `src/duel/forbidden-memories/`, preservando a API existente e adicionando testes de regressão. Não reimplementar turnos, zonas, combate ou UI. Ver `docs/CLAUDE_FUSION_STARS_HANDOFF.md`.

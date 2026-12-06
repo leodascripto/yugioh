@@ -51,8 +51,6 @@ describe('deckStorage helper (Deck Builder persistence)', () => {
     expect(decks[0].isActive).toBe(true);
     expect(decks[1].id).toBe('prebuilt-kaiba-classic');
     expect(decks[1].isActive).toBe(false);
-    expect(decks[2].id).toBe('prebuilt-fm-starter');
-    expect(decks[2].cards.reduce((sum, entry) => sum + entry.quantity, 0)).toBe(40);
   });
 
   it('should allow creating up to 3 custom decks and block the 4th', () => {
@@ -127,11 +125,11 @@ describe('Wave 1 Expanded Catalog Integrity & Filtering Suite', () => {
     // Arrange & Act
     const catalog = getAllCatalogCards();
     const uniqueIds = new Set(catalog.map((c) => String(c.id)));
-    const redEyes = catalog.find((c) => c.name === 'Red-Eyes Black Dragon');
-    const rex = catalog.find((c) => c.name === 'Two-Headed King Rex');
+    const redEyes = catalog.find((c) => c.name === 'Red-eyes B. Dragon');
+    const rex = catalog.find((c) => c.name === 'Two-headed King Rex');
 
-    // Assert
-    expect(catalog.length).toBeGreaterThan(200);
+    // Assert: the catalog is exactly the 722 Forbidden Memories cards
+    expect(catalog.length).toBe(722);
     expect(uniqueIds.size).toBe(catalog.length);
     expect(redEyes).toBeDefined();
     expect(redEyes?.id).toBe('74677422');
@@ -156,8 +154,13 @@ describe('Wave 1 Expanded Catalog Integrity & Filtering Suite', () => {
       expect(typeof card.type).toBe('string');
       expect(card.type.trim().length).toBeGreaterThan(0);
 
-      expect(typeof card.imageUrl).toBe('string');
-      expect(card.imageUrl).toMatch(/^https?:\/\//);
+      // FM cards without a password (ritual/fusion-only) have no image reference.
+      if (!card.id.startsWith('fm-')) {
+        expect(typeof card.imageUrl).toBe('string');
+        expect(card.imageUrl).toMatch(/^https?:\/\//);
+      } else {
+        expect(card.imageUrl).toBeUndefined();
+      }
 
       // Numeric Stats
       expect(typeof card.level).toBe('number');
@@ -199,12 +202,14 @@ describe('Wave 1 Expanded Catalog Integrity & Filtering Suite', () => {
     expect(monsterCards.length + spellCards.length + trapCards.length).toBe(catalog.length);
 
     // Key iconic cards are present in their correct categories
-    expect(monsterCards.some((c) => c.name === 'Red-Eyes Black Dragon')).toBe(true);
-    expect(monsterCards.some((c) => c.name === 'Two-Headed King Rex')).toBe(true);
-    expect(spellCards.some((c) => c.name === 'Pot of Greed')).toBe(true);
+    expect(monsterCards.some((c) => c.name === 'Red-eyes B. Dragon')).toBe(true);
+    expect(monsterCards.some((c) => c.name === 'Two-headed King Rex')).toBe(true);
+    expect(spellCards.some((c) => c.name === 'Raigeki')).toBe(true);
     expect(spellCards.some((c) => c.name === 'Dark Hole')).toBe(true);
-    expect(spellCards.some((c) => c.name === 'Fissure')).toBe(true);
-    expect(trapCards.some((c) => c.name === 'Trap Hole')).toBe(true);
+    expect(spellCards.some((c) => c.name === 'Forest')).toBe(true);
+    expect(trapCards.some((c) => c.name === 'Acid Trap Hole')).toBe(true);
+    // Cards that are not in Forbidden Memories are filtered out
+    expect(catalog.some((c) => ['Pot of Greed', 'Fissure', 'Trap Hole', 'Mirror Force', 'Waboku'].includes(c.name))).toBe(false);
   });
 });
 
@@ -250,6 +255,7 @@ describe('Regression Suite: Zero Duplicates & Image URL / ID Integrity (AAA Patt
     const mismatches: string[] = [];
 
     for (const card of catalog) {
+      if (card.id.startsWith('fm-')) continue; // no password, no image reference
       const urlMatch = card.imageUrl && card.imageUrl.match(/\/(\d+)\.(jpg|png)/);
       if (!urlMatch) {
         mismatches.push(`${card.name}: Missing valid numeric ID in imageUrl (${card.imageUrl})`);
@@ -265,26 +271,13 @@ describe('Regression Suite: Zero Duplicates & Image URL / ID Integrity (AAA Patt
 
     expect(mismatches).toEqual([]);
 
-    // Specific regression validations for reported bugs:
-    // 1. Waboku must be ID 12607053 with 12607053.jpg (NEVER 25833572 which is Gate Guardian)
-    const waboku = catalog.find((c) => c.name.toLowerCase() === 'waboku');
-    expect(waboku).toBeDefined();
-    expect(waboku?.id).toBe('12607053');
-    expect(waboku?.imageUrl).toContain('12607053.jpg');
-    expect(waboku?.imageUrl).not.toContain('25833572');
-
-    // 2. Gate Guardian passcode (25833572) must never be assigned to a Trap card or named Waboku
-    const fakeTrap = catalog.find((c) => String(c.id) === '25833572' || c.imageUrl.includes('25833572'));
-    if (fakeTrap) {
-      expect(fakeTrap.type).not.toContain('Trap');
-      expect(fakeTrap.name.toLowerCase()).not.toBe('waboku');
-    }
-
-    // 3. Castle Walls must be official passcode 44209392 with 44209392.jpg
-    const castleWalls = catalog.find((c) => c.name.toLowerCase() === 'castle walls');
-    expect(castleWalls).toBeDefined();
-    expect(castleWalls?.id).toBe('44209392');
-    expect(castleWalls?.imageUrl).toContain('44209392.jpg');
+    // Waboku and Castle Walls are not Forbidden Memories cards; Gate Guardian has no password in FM,
+    // so its TCG passcode (25833572) must not appear on any card.
+    expect(catalog.some((c) => c.name.toLowerCase() === 'waboku' || c.name.toLowerCase() === 'castle walls')).toBe(false);
+    expect(catalog.some((c) => String(c.id) === '25833572' || (c.imageUrl || '').includes('25833572'))).toBe(false);
+    const raigeki = catalog.find((c) => c.name === 'Raigeki');
+    expect(raigeki?.id).toBe('12580477');
+    expect(raigeki?.imageUrl).toContain('12580477.jpg');
   });
 
   it('Teste 3: should guarantee 0 cross-contamination between Monsters and Spells/Traps', () => {
@@ -300,19 +293,17 @@ describe('Regression Suite: Zero Duplicates & Image URL / ID Integrity (AAA Patt
     const spellsInMonsters = monsters.filter((c) => isSpellType(c.type) || isTrapType(c.type));
     expect(spellsInMonsters).toHaveLength(0);
 
-    // No Raigeki or Mirror Force in monsters
+    // No Raigeki or Acid Trap Hole in monsters
     expect(monsters.some((c) => c.name === 'Raigeki')).toBe(false);
-    expect(monsters.some((c) => c.name === 'Mirror Force')).toBe(false);
-    expect(monsters.some((c) => c.name === 'Waboku')).toBe(false);
+    expect(monsters.some((c) => c.name === 'Acid Trap Hole')).toBe(false);
 
     // No Monsters in Spells or Traps
     expect(spells.some((c) => isMonsterType(c.type))).toBe(false);
     expect(traps.some((c) => isMonsterType(c.type))).toBe(false);
 
-    // Exactly one copy of Raigeki, Mirror Force, Waboku in catalog
+    // Exactly one copy of Raigeki and Acid Trap Hole in catalog
     expect(catalog.filter((c) => c.name === 'Raigeki')).toHaveLength(1);
-    expect(catalog.filter((c) => c.name === 'Mirror Force')).toHaveLength(1);
-    expect(catalog.filter((c) => c.name === 'Waboku')).toHaveLength(1);
+    expect(catalog.filter((c) => c.name === 'Acid Trap Hole')).toHaveLength(1);
   });
 
   it('Teste 4: should automatically deduplicate and sanitize corrupted raw lists maintaining alphabetical sort', () => {
