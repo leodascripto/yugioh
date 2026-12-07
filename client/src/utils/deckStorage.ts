@@ -1,7 +1,7 @@
 import { CardData } from '@duel/duel-types';
 import { DeckCardEntry, DeckModel, DeckService, deckService } from '@duel/deck-service';
 import { createYugiDeck, createKaibaDeck, CLASSIC_CARDS } from '@duel/starter-decks';
-import { fmRecordToCardData, getFMCatalogCards } from '@duel/forbidden-memories/fm-database';
+import { findFMCardFor, fmRecordToCardData, getFMCatalogCards } from '@duel/forbidden-memories/fm-database';
 import { getStarterDeckRecords, loadFMProgress } from './fmProgress';
 
 const getDeckStorageKey = (nickname?: string): string => {
@@ -335,7 +335,27 @@ export const syncUserDecksWithCloud = async (
 /**
  * Expands the user's active main deck into a flat CardData[] array for DuelMatchSession.
  */
-export const getActiveDeckForDuel = (nickname?: string): { deckName: string; cards: CardData[] } => {
+/** Decks that are not the player's own: Free Duel wins with them pay no Star Chips or cards. */
+export const BORROWED_DECK_IDS: readonly string[] = ['prebuilt-yugi-classic', 'prebuilt-kaiba-classic'];
+
+/** True when every copy in the deck is in the player's chest (cards won, bought or dealt in the starter deck). */
+export const isDeckFromChest = (cards: DeckCardEntry[], nickname?: string): boolean => {
+  const progress = loadFMProgress(nickname);
+  const needed = new Map<number, number>();
+  for (const entry of cards) {
+    const record = findFMCardFor(entry.card);
+    if (!record) return false;
+    needed.set(record.id, (needed.get(record.id) ?? 0) + entry.quantity);
+  }
+  return [...needed].every(([id, quantity]) => (progress.chest[String(id)] ?? 0) >= quantity);
+};
+
+/** Forbidden Memories decks have exactly 40 cards. */
+export const FM_DUEL_DECK_SIZE = 40;
+
+export const getActiveDeckForDuel = (
+  nickname?: string
+): { deckName: string; cards: CardData[]; isOwnDeck: boolean; notice?: string } => {
   const allDecks = getAllUserDecks(nickname);
   const activeDeck = allDecks.find((d) => d.isActive) || allDecks[0];
 
@@ -375,17 +395,42 @@ export const getActiveDeckForDuel = (nickname?: string): { deckName: string; car
     }
   }
 
-  // Fallback to Yugi's classic 40-card deck if active custom deck has fewer than 5 cards for initial hand
-  if (expanded.length < 5) {
+  // A deck that is not exactly 40 cards cannot duel (as in FM): the player's FM
+  // starter deck is used instead, never a borrowed deck.
+  const total = activeDeck.cards.reduce((sum, entry) => sum + Math.max(0, entry.quantity), 0);
+  if (total !== FM_DUEL_DECK_SIZE) {
+    const starter = getFMStarterDeck(nickname);
     return {
-      deckName: 'Yugi Muto - Deck Clássico (Padrão)',
-      cards: createYugiDeck(),
+      deckName: starter.name,
+      cards: starter.cards.flatMap((entry) => Array.from({ length: entry.quantity }, () => ({ ...entry.card }))),
+      isOwnDeck: true,
+      notice: `"${activeDeck.name}" tem ${total} de ${FM_DUEL_DECK_SIZE} cartas; complete e salve no construtor. Até lá, você duela com o Deck Inicial.`,
     };
   }
 
   return {
     deckName: activeDeck.name,
     cards: expanded,
+    // The FM starter deck and decks built only from chest cards are the player's own.
+    isOwnDeck: !BORROWED_DECK_IDS.includes(activeDeck.id) && isDeckFromChest(activeDeck.cards, nickname),
   };
 };
 
+
+/**
+ * Deck for online duels: the active deck when it is the player's own (starter
+ * or built from the chest); borrowed decks (Yugi, Kaiba) are not allowed online,
+ * so the FM starter deck goes instead.
+ */
+export const getActiveDeckForOnline = (
+  nickname?: string
+): { deckName: string; cards: CardData[]; notice?: string } => {
+  const active = getActiveDeckForDuel(nickname);
+  if (active.isOwnDeck) return { deckName: active.deckName, cards: active.cards, notice: active.notice };
+  const starter = getFMStarterDeck(nickname);
+  return {
+    deckName: starter.name,
+    cards: starter.cards.flatMap((entry) => Array.from({ length: entry.quantity }, () => ({ ...entry.card }))),
+    notice: 'Decks emprestados (Yugi e Kaiba) não valem no online: você vai com o Deck Inicial.',
+  };
+};

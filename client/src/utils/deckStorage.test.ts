@@ -6,6 +6,8 @@ import {
   updateCustomDeck,
   deleteCustomDeck,
   getActiveDeckForDuel,
+  getActiveDeckForOnline,
+  getFMStarterDeck,
   getAllCatalogCards,
   isMonsterType,
   isSpellType,
@@ -67,7 +69,7 @@ describe('deckStorage helper (Deck Builder persistence)', () => {
     expect(() => createNewCustomDeck(nick, 'Dragons #4')).toThrow(/Limite atingido/);
   });
 
-  it('should enforce max 3 copies per card when updating a custom deck and expand active deck for duel', () => {
+  it('should enforce max 3 copies per card and not duel with a deck short of 40 cards', () => {
     // Arrange
     const nick = 'Joey';
     const { createdDeck } = createNewCustomDeck(nick, 'Red-Eyes Deck', [
@@ -79,9 +81,9 @@ describe('deckStorage helper (Deck Builder persistence)', () => {
     setActiveMainDeck(nick, createdDeck.id);
     const activeForDuel = getActiveDeckForDuel(nick);
 
-    // Assert
-    expect(activeForDuel.deckName).toBe('Red-Eyes Deck');
-    expect(activeForDuel.cards).toHaveLength(6);
+    // Assert: a 6-card deck cannot duel (FM decks have 40), so the starter deck stands in.
+    expect(activeForDuel.deckName).toBe('Deck Inicial (Forbidden Memories)');
+    expect(activeForDuel.notice).toContain('"Red-Eyes Deck" tem 6 de 40 cartas');
 
     // Exceeding 3 copies should throw
     expect(() =>
@@ -326,6 +328,70 @@ describe('Regression Suite: Zero Duplicates & Image URL / ID Integrity (AAA Patt
     // Sorted alphabetically
     expect(cleaned.map((c) => c.name)).toEqual(['Alpha Warrior', 'Beta Beetle', 'Zombies']);
   });
+
+describe('getActiveDeckForDuel (Forbidden Memories 40-card rule)', () => {
+  beforeEach(() => {
+    const mockStorage = new LocalStorageMock();
+    Object.defineProperty(globalThis, 'window', { value: { localStorage: mockStorage }, writable: true, configurable: true });
+    Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, writable: true, configurable: true });
+  });
+
+  it('uses the FM starter deck, never the Yugi deck, while the active custom deck is not 40 cards', () => {
+    // Arrange: a new custom deck starts empty and becomes the active deck.
+    createNewCustomDeck('Leo', 'Meu Deck', []);
+    // Act
+    const duelDeck = getActiveDeckForDuel('Leo');
+    // Assert
+    expect(duelDeck.deckName).toBe('Deck Inicial (Forbidden Memories)');
+    expect(duelDeck.cards).toHaveLength(40);
+    expect(duelDeck.isOwnDeck).toBe(true);
+    expect(duelDeck.notice).toContain('"Meu Deck" tem 0 de 40 cartas');
+  });
+
+  it('uses the active custom deck once it has exactly 40 chest cards', () => {
+    // Arrange: a copy of the starter deck, which the chest holds.
+    const starter = getFMStarterDeck('Leo');
+    createNewCustomDeck('Leo', 'Meu Deck', starter.cards.map((entry) => ({ card: entry.card, quantity: entry.quantity })));
+    // Act
+    const duelDeck = getActiveDeckForDuel('Leo');
+    // Assert
+    expect(duelDeck.deckName).toBe('Meu Deck');
+    expect(duelDeck.cards).toHaveLength(40);
+    expect(duelDeck.isOwnDeck).toBe(true);
+    expect(duelDeck.notice).toBeUndefined();
+  });
 });
 
 
+
+});
+
+describe('getActiveDeckForOnline', () => {
+  beforeEach(() => {
+    const mockStorage = new LocalStorageMock();
+    Object.defineProperty(globalThis, 'window', { value: { localStorage: mockStorage }, writable: true, configurable: true });
+    Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, writable: true, configurable: true });
+  });
+
+  it('never takes a borrowed deck online: the Yugi deck becomes the 40-card starter deck', () => {
+    // Arrange: a new player has the Yugi deck active.
+    // Act
+    const online = getActiveDeckForOnline('Leo');
+    // Assert
+    expect(online.deckName).toBe('Deck Inicial (Forbidden Memories)');
+    expect(online.cards).toHaveLength(40);
+    expect(online.notice).toContain('não valem no online');
+  });
+
+  it('takes the player\'s own 40-card deck online as it is', () => {
+    // Arrange
+    const starter = getFMStarterDeck('Leo');
+    createNewCustomDeck('Leo', 'Meu Deck', starter.cards.map((entry) => ({ card: entry.card, quantity: entry.quantity })));
+    // Act
+    const online = getActiveDeckForOnline('Leo');
+    // Assert
+    expect(online.deckName).toBe('Meu Deck');
+    expect(online.cards).toHaveLength(40);
+    expect(online.notice).toBeUndefined();
+  });
+});

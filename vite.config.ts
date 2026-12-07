@@ -30,6 +30,8 @@ export default defineConfig({
   define: {
     '__SUPABASE_URL__': JSON.stringify(supabaseUrl.trim()),
     '__SUPABASE_KEY__': JSON.stringify(supabaseKey.trim()),
+    // Vercel sets VERCEL=1 while building; its analytics script only exists there.
+    '__ON_VERCEL__': JSON.stringify(process.env.VERCEL === '1'),
   },
   build: {
     outDir: '../dist',

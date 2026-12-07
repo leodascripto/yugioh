@@ -130,12 +130,16 @@ describe('INITIATE FUSION counter', () => {
 });
 
 describe('Free Duel roster', () => {
-  it('has eight duelists, each with a CPU profile and a buildable 40-card deck', () => {
-    expect(FM_DUELISTS.map((duelist) => duelist.id)).toEqual(['simon', 'teana', 'jono', 'seto', 'rex', 'weevil', 'mai', 'pegasus']);
+  it('has sixteen duelists in game order, each with a CPU profile and a buildable 40-card deck', () => {
+    expect(FM_DUELISTS.map((duelist) => duelist.id)).toEqual([
+      'simon', 'teana', 'jono', 'seto', 'heishin', 'rex', 'weevil', 'mai',
+      'keith', 'shadi', 'bakura', 'pegasus', 'isis', 'kaiba', 'magesoldier', 'oceanmage',
+    ]);
     for (const duelist of FM_DUELISTS) {
       expect(CPU_PROFILES[duelist.id]).toBeDefined();
       expect(generateDuelistDeck(duelist, 11)).toHaveLength(40);
     }
     expect(getCpuProfile('pegasus').seesHidden).toBe(true);
+    expect(getCpuProfile('heishin').seesHidden).toBe(true);
   });
 });

@@ -56,16 +56,24 @@ const makeBattleState = (attacker: CardInstance, defender?: CardInstance): FMMat
 });
 
 describe('Forbidden Memories Free Duel base', () => {
-  it('contains source weighted pools for all eight Free Duel opponents', () => {
+  it('contains source weighted pools for all sixteen Free Duel opponents', () => {
     expect(FM_DUELISTS.map((duelist) => [duelist.id, duelist.deck.length])).toEqual([
       ['simon', 32],
       ['teana', 21],
       ['jono', 23],
       ['seto', 81],
+      ['heishin', 64],
       ['rex', 83],
       ['weevil', 157],
       ['mai', 120],
+      ['keith', 124],
+      ['shadi', 118],
+      ['bakura', 128],
       ['pegasus', 100],
+      ['isis', 101],
+      ['kaiba', 99],
+      ['magesoldier', 150],
+      ['oceanmage', 87],
     ]);
     expect(FM_DUELISTS.every((duelist) => duelist.deck.every((entry) => entry.weight > 0))).toBe(true);
   });

@@ -16,7 +16,7 @@ import {
 } from '../utils/deckStorage';
 import { getUserSettings } from '../utils/settings';
 import { soundFX } from '../utils/soundFX';
-import { getOwnedCopies, loadFMProgress } from '../utils/fmProgress';
+import { getAcquisition, getOwnedCopies, loadFMProgress } from '../utils/fmProgress';
 import { WebGPUBackdrop } from './duel3d/WebGPUBackdrop';
 import { Card3DShowcase } from './duel3d/Card3DShowcase';
 import {
@@ -45,11 +45,25 @@ interface DeckToast {
   tone: ToastTone;
 }
 
+/** Forbidden Memories decks have exactly 40 cards. */
+const FM_DECK_SIZE = 40;
+
 export interface DeckBuilderProps {
   userNickname: string;
   userId?: string;
   onBackToMenu: () => void;
 }
+
+
+/** "agora", "5 min", "3 h", "2 d": time since a card came into the chest. */
+const formatSince = (at: number, isPt: boolean, now: number = Date.now()): string => {
+  const minutes = Math.max(0, Math.floor((now - at) / 60000));
+  if (minutes < 1) return isPt ? 'agora' : 'now';
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h`;
+  return `${Math.floor(hours / 24)} d`;
+};
 
 export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, onBackToMenu }) => {
   const settings = getUserSettings(userNickname);
@@ -61,6 +75,9 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
   // Forbidden Memories chest: custom decks may only use cards the player owns.
   const fmProgress = useMemo(() => loadFMProgress(userNickname), [userNickname]);
   const ownedCopies = useCallback((card: CardData) => getOwnedCopies(fmProgress, card), [fmProgress]);
+  const acquisition = useCallback((card: CardData) => getAcquisition(fmProgress, card), [fmProgress]);
+  /** 'RECENT': cards won or bought most recently first, the rest after in catalog order. */
+  const [catalogSort, setCatalogSort] = useState<'DEFAULT' | 'RECENT'>('DEFAULT');
   const copyLimit = useCallback((card: CardData) => Math.min(DeckService.MAX_COPIES_PER_CARD, ownedCopies(card)), [ownedCopies]);
   const [showOnlyOwned, setShowOnlyOwned] = useState(true);
 
@@ -174,8 +191,12 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
         ? `Meu Deck #${customDecksCount + 1}`
         : `My Deck #${customDecksCount + 1}`;
 
+      // A copy keeps only cards the chest holds (a clone of the Yugi or Kaiba deck
+      // cannot smuggle their cards into an own deck).
       const initialCards = cloneCurrent
-        ? editingCards.map((c) => ({ card: c.card, quantity: c.quantity }))
+        ? editingCards
+            .map((c) => ({ card: c.card, quantity: Math.min(c.quantity, copyLimit(c.card)) }))
+            .filter((c) => c.quantity > 0)
         : [];
 
       const { decks: updatedDecks, createdDeck } = createNewCustomDeck(
@@ -266,11 +287,11 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
         return;
       }
 
-      if (deckStats.total >= 60) {
+      if (deckStats.total >= FM_DECK_SIZE) {
         showToast(
           isPt
-            ? 'O deck já atingiu o limite máximo de 60 cartas!'
-            : 'Deck has reached the maximum limit of 60 cards!',
+            ? `No modo Forbidden Memories o deck tem exatamente ${FM_DECK_SIZE} cartas!`
+            : `Forbidden Memories decks have exactly ${FM_DECK_SIZE} cards!`,
           'warning'
         );
         return;
@@ -357,7 +378,6 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
       handleCreateNewDeck(true);
       return;
     }
-
     try {
       const updatedModel: DeckModel = {
         ...selectedDeck,
@@ -368,6 +388,16 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
       setDecks(updatedList);
       setHasUnsavedChanges(false);
       soundFX.playPlaceCard();
+      // An incomplete deck is kept as a draft; duels need exactly 40 cards (as in FM).
+      if (deckStats.total !== FM_DECK_SIZE) {
+        showToast(
+          isPt
+            ? `Deck "${updatedModel.name}" salvo com ${deckStats.total}/${FM_DECK_SIZE} cartas. Ele só entra em duelo com ${FM_DECK_SIZE}; até lá você usa o Deck Inicial.`
+            : `Deck "${updatedModel.name}" saved with ${deckStats.total}/${FM_DECK_SIZE} cards. It can duel only with ${FM_DECK_SIZE}; until then the starter deck is used.`,
+          'warning'
+        );
+        return;
+      }
       showToast(
         isPt
           ? `Deck "${updatedModel.name}" (${deckStats.total} cartas) salvo com sucesso!`
@@ -382,7 +412,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
   // Instant Filtered catalog cards with memoization
   const filteredCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return catalogCards.filter((card) => {
+    const matching = catalogCards.filter((card) => {
       if (filterType === 'MONSTER' && !isMonsterType(card.type)) return false;
       if (filterType === 'SPELL' && !isSpellType(card.type)) return false;
       if (filterType === 'TRAP' && !isTrapType(card.type)) return false;
@@ -404,7 +434,10 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
         attr.includes(q)
       );
     });
-  }, [catalogCards, searchQuery, filterType, showOnlyOwned, ownedCopies]);
+    if (catalogSort !== 'RECENT') return matching;
+    // Stable sort: cards without an acquisition date keep their catalog order.
+    return [...matching].sort((a, b) => (acquisition(b)?.at ?? 0) - (acquisition(a)?.at ?? 0));
+  }, [catalogCards, searchQuery, filterType, showOnlyOwned, ownedCopies, catalogSort, acquisition]);
 
   const renderToastIcon = (tone: ToastTone) => {
     switch (tone) {
@@ -549,7 +582,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                             : '[CUSTOM]'}
                         </span>
                         <span className="text-[9.5px] font-mono text-stone-400">
-                          {cardCount}/60 {isPt ? 'cartas' : 'cards'}
+                          {cardCount}/{FM_DECK_SIZE} {isPt ? 'cartas' : 'cards'}
                         </span>
                       </div>
 
@@ -713,9 +746,9 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
             {!selectedDeck.isPrebuilt && (
               <button
                 onClick={() => handleAddCardToDeck(inspectedCard)}
-                disabled={getCardQuantityInDeck(inspectedCard.id) >= copyLimit(inspectedCard) || deckStats.total >= 60}
+                disabled={getCardQuantityInDeck(inspectedCard.id) >= copyLimit(inspectedCard) || deckStats.total >= FM_DECK_SIZE}
                 className={`py-1.5 rounded-xl font-mono font-black text-xs uppercase tracking-wider border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  getCardQuantityInDeck(inspectedCard.id) >= copyLimit(inspectedCard) || deckStats.total >= 60
+                  getCardQuantityInDeck(inspectedCard.id) >= copyLimit(inspectedCard) || deckStats.total >= FM_DECK_SIZE
                     ? 'bg-[#1c1917] border-stone-800 text-stone-600 cursor-not-allowed'
                     : 'bg-gradient-to-b from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-stone-950 border-amber-300 shadow-md'
                 }`}
@@ -772,7 +805,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                 />
               </div>
 
-              {/* Contagem de Cartas (ex: 40/60) e Subtotais */}
+              {/* Contagem de Cartas (40 exatas, como no FM) e Subtotais */}
               <div className="flex items-center gap-1.5 bg-[#1c1917] px-2 py-1 rounded-xl border border-amber-900/60 shadow-inner shrink-0">
                 <div className="text-center pr-1.5 border-r border-amber-900/50 leading-tight">
                   <div className="text-[7.5px] font-mono uppercase text-stone-400 font-bold">
@@ -780,12 +813,12 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                   </div>
                   <div
                     className={`text-[clamp(11px,1.9vh,15px)] font-black font-mono tabular-nums ${
-                      deckStats.total >= 40 && deckStats.total <= 60
+                      deckStats.total === FM_DECK_SIZE
                         ? 'text-emerald-400'
                         : 'text-amber-400'
                     }`}
                   >
-                    {deckStats.total}/60
+                    {deckStats.total}/{FM_DECK_SIZE}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 text-[clamp(8.5px,1.4vh,11px)] font-mono font-bold whitespace-nowrap">
@@ -988,6 +1021,17 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
               >
                 {isPt ? (showOnlyOwned ? 'Só do baú' : 'Todas (ver baú)') : showOnlyOwned ? 'Chest only' : 'All (show chest)'}
               </button>
+              <button
+                onClick={() => setCatalogSort((value) => (value === 'RECENT' ? 'DEFAULT' : 'RECENT'))}
+                className={`px-2.5 py-1 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer border ${
+                  catalogSort === 'RECENT'
+                    ? 'bg-sky-400 text-stone-950 border-sky-200 shadow font-black'
+                    : 'bg-[#1c1917] hover:bg-[#292524] text-stone-300 border-amber-900/60'
+                }`}
+                title={isPt ? 'Ordenar pelas cartas ganhas ou compradas mais recentemente' : 'Sort by the cards won or bought most recently'}
+              >
+                {isPt ? (catalogSort === 'RECENT' ? 'Ordem: recentes' : 'Ordem: padrão') : catalogSort === 'RECENT' ? 'Order: recent' : 'Order: default'}
+              </button>
             </div>
           </div>
 
@@ -1018,6 +1062,7 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                   const isMaxed = qtyInDeck >= copyLimit(card);
                   const displayName = isPt ? card.namePt || card.name : card.name;
                   const isInspected = inspectedCard?.id === card.id;
+                  const acquired = catalogSort === 'RECENT' ? acquisition(card) : null;
 
                   return (
                     <div
@@ -1060,6 +1105,16 @@ export const DeckBuilder: React.FC<DeckBuilderProps> = ({ userNickname, userId, 
                         >
                           {qtyInDeck}/{copyLimit(card)}
                         </div>
+
+                        {/* Quando chegou ao baú (só na ordem "recentes") */}
+                        {acquired && (
+                          <div
+                            className={`absolute top-1 left-1 px-1.5 py-0.5 rounded-full font-mono font-black text-[clamp(7.5px,1.25vh,9.5px)] border leading-none ${acquired.source === 'won' ? 'bg-sky-400 text-stone-950 border-sky-200' : 'bg-violet-500 text-white border-violet-300'}`}
+                            title={new Date(acquired.at).toLocaleString(isPt ? 'pt-BR' : 'en-US')}
+                          >
+                            {acquired.source === 'won' ? (isPt ? 'Ganha' : 'Won') : isPt ? 'Comprada' : 'Bought'} · {formatSince(acquired.at, isPt)}
+                          </div>
+                        )}
 
                         {/* Cópias no baú */}
                         <div className={`absolute top-1 right-1 px-1.5 py-0.5 rounded-full font-mono font-black text-[clamp(7.5px,1.25vh,9.5px)] border leading-none ${owned > 0 ? 'bg-[#141210]/90 text-amber-200 border-amber-700/70' : 'bg-red-950/90 text-red-200 border-red-700/70'}`}>

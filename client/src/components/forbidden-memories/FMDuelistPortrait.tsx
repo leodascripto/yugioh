@@ -17,6 +17,14 @@ export const FM_SIGNATURE_CARDS: Record<string, string> = {
   weevil: 'Great Moth',
   mai: 'Harpie Lady',
   pegasus: 'Illusionist Faceless Mage',
+  heishin: 'B. Skull Dragon',
+  keith: 'Zoa',
+  shadi: 'Fairy of the Fountain',
+  bakura: 'Dark Elf',
+  isis: 'Aqua Dragon',
+  kaiba: 'Thousand Dragon',
+  magesoldier: 'Jirai Gumo',
+  oceanmage: 'Sea King Dragon',
 };
 
 const CROPPED_ART_HOST = 'https://images.ygoprodeck.com/images/cards_cropped';

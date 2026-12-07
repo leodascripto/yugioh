@@ -7,7 +7,8 @@ import {
 import { GameMenu } from './components/GameMenu';
 import { ForbiddenMemoriesFreeDuel } from './components/ForbiddenMemoriesFreeDuel';
 import { DeckBuilder } from './components/DeckBuilder';
-import { getActiveDeckForDuel } from './utils/deckStorage';
+import { getActiveDeckForDuel, getActiveDeckForOnline } from './utils/deckStorage';
+import { FMOnlineDuel } from './components/online/FMOnlineDuel';
 import {
   verifyHardwareAcceleration,
   HardwareAccelerationStatus,
@@ -44,7 +45,7 @@ export interface UserSession {
   isGuest?: boolean;
 }
 
-export type AppView = 'AUTH' | 'PASSWORD_RECOVERY' | 'MENU' | 'DECK_BUILDER' | 'DUEL_BOT';
+export type AppView = 'AUTH' | 'PASSWORD_RECOVERY' | 'MENU' | 'DECK_BUILDER' | 'DUEL_BOT' | 'DUEL_ONLINE';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -478,6 +479,10 @@ export const App: React.FC = () => {
     setCurrentView('DECK_BUILDER');
   };
 
+  const handlePlayOnline = () => {
+    setCurrentView('DUEL_ONLINE');
+  };
+
   const handleExitToMenu = () => {
     setCurrentView('MENU');
   };
@@ -601,6 +606,7 @@ export const App: React.FC = () => {
             onProfileUpdated={handleProfileUpdated}
             onPlayVsBot={handlePlayVsBot}
             onOpenDeckBuilder={handleOpenDeckBuilder}
+            onPlayOnline={handlePlayOnline}
             onLogout={handleLogout}
           />
         )}
@@ -614,12 +620,29 @@ export const App: React.FC = () => {
           />
         )}
 
+        {/* 5. Duelo online Forbidden Memories (salas com código, Firebase) */}
+        {currentView === 'DUEL_ONLINE' && currentUser && (() => {
+          const onlineDeck = getActiveDeckForOnline(currentUser.nickname);
+          return (
+            <FMOnlineDuel
+              playerNickname={currentUser.nickname}
+              playerDeck={onlineDeck.cards}
+              playerDeckName={onlineDeck.deckName}
+              playerDeckNotice={onlineDeck.notice}
+              onExitToMenu={handleExitToMenu}
+              onHardwareError={(reason) => setHwStatus({ supported: false, backend: 'NONE', reason })}
+            />
+          );
+        })()}
+
         {/* 4. Forbidden Memories Free Duel usando a arena 3D existente */}
         {currentView === 'DUEL_BOT' && currentUser && (
           <ForbiddenMemoriesFreeDuel
             playerNickname={currentUser.nickname}
             playerDeck={activeDeckData?.cards}
             playerDeckName={activeDeckData?.deckName}
+            playerDeckIsOwn={activeDeckData?.isOwnDeck ?? false}
+            playerDeckNotice={activeDeckData?.notice}
             onExitToMenu={handleExitToMenu}
             onHardwareError={(reason) =>
               setHwStatus({ supported: false, backend: 'NONE', reason })

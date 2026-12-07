@@ -14,3 +14,6 @@ bin/
 
 # Local Free Duel portraits (personal images, not distributed)
 client/public/fm-portraits/
+
+# Firebase deploy cache
+.firebase/

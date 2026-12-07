@@ -702,24 +702,22 @@ export const changeMonsterPosition = (
   return { state, success: true, message: 'Posição alterada.' };
 };
 
+/** Monster types each terrain raises (+500) and lowers (-500), as in Forbidden Memories. */
+export const TERRAIN_EFFECTS: Readonly<Record<string, { up: readonly string[]; down: readonly string[] }>> = {
+  forest: { up: ['insect', 'plant', 'beast', 'beast-warrior'], down: [] },
+  wasteland: { up: ['zombie', 'rock', 'dinosaur'], down: [] },
+  mountain: { up: ['dragon', 'winged beast', 'thunder'], down: [] },
+  sogen: { up: ['warrior', 'beast-warrior'], down: [] },
+  umi: { up: ['aqua', 'fish', 'sea serpent', 'thunder'], down: ['machine', 'pyro'] },
+  yami: { up: ['fiend', 'spellcaster'], down: ['fairy'] },
+};
+
 const terrainBoost = (card: CardInstance, terrain: string | null): number => {
-  if (!terrain) return 0;
+  const effect = terrain ? TERRAIN_EFFECTS[terrain.toLowerCase()] : undefined;
+  if (!effect) return 0;
   const race = (card.data.race || '').toLowerCase();
-  const name = terrain.toLowerCase();
-  const boosts: Record<string, string[]> = {
-    forest: ['insect', 'plant', 'beast', 'beast-warrior'],
-    wasteland: ['zombie', 'rock', 'dinosaur'],
-    mountain: ['dragon', 'winged beast', 'thunder'],
-    sogen: ['warrior', 'beast-warrior'],
-    umi: ['aqua', 'fish', 'sea serpent', 'thunder'],
-    yami: ['fiend', 'spellcaster'],
-  };
-  const disadvantages: Record<string, string[]> = {
-    umi: ['machine', 'pyro'],
-    yami: ['fairy'],
-  };
-  if ((boosts[name] || []).includes(race)) return 500;
-  if ((disadvantages[name] || []).includes(race)) return -500;
+  if (effect.up.includes(race)) return 500;
+  if (effect.down.includes(race)) return -500;
   return 0;
 };
 
@@ -1137,6 +1135,67 @@ export const finishOpponentTurn = (current: FMMatchState): FMActionResult => {
   if (state.activeSide !== 'OPPONENT') return { state, success: false, message: 'Não é o turno do oponente.' };
   opponentFinishInPlace(state);
   return { state, success: true, message: 'Sua vez.' };
+};
+
+/** Opponent id of a match between two people (no CPU, no duelist data). */
+export const FM_PVP_OPPONENT_ID = 'pvp';
+
+/**
+ * Match between two people. Stored from the host's point of view: the host is
+ * PLAYER and moves first; the guest is OPPONENT. Each side sees the board from
+ * its own side through mirrorMatch, and the turn passes with passTurn (no CPU).
+ */
+export const createFMPvPMatch = (args: {
+  host: { nickname: string; deck: CardData[] };
+  guest: { nickname: string; deck: CardData[] };
+  seed: number;
+  imageCatalog?: CardData[];
+}): FMMatchState => {
+  const { seed } = args;
+  const imageCatalog = args.imageCatalog ?? [];
+  const hostDeck = shuffle(expandUserDeck(args.host.deck, seed ^ 0x1234, imageCatalog), seed ^ 0x5678);
+  const guestDeck = shuffle(expandUserDeck(args.guest.deck, seed ^ 0x4321, imageCatalog), seed ^ 0x8765);
+  const state: FMMatchState = {
+    matchId: `fm-pvp-${seed}`,
+    opponentId: FM_PVP_OPPONENT_ID,
+    turn: 1,
+    activeSide: 'PLAYER',
+    phase: 'MAIN',
+    player: makePlayer('PLAYER', args.host.nickname || 'Duelista 1', hostDeck),
+    opponent: makePlayer('OPPONENT', args.guest.nickname || 'Duelista 2', guestDeck),
+    terrain: null,
+    isGameOver: false,
+    winner: null,
+    winReason: null,
+    log: [],
+    seed,
+    stats: createDuelStats(),
+  };
+  drawUpToFive(state, 'PLAYER');
+  drawUpToFive(state, 'OPPONENT');
+  pushLog(state, `Duelo online: ${state.player.nickname} x ${state.opponent.nickname}.`);
+  return state;
+};
+
+/** The same match seen from the other side: PLAYER and OPPONENT swap. Applying it twice gives the original. */
+export const mirrorMatch = (current: FMMatchState): FMMatchState => {
+  const state = cloneState(current);
+  return {
+    ...state,
+    activeSide: otherSide(state.activeSide),
+    winner: state.winner ? otherSide(state.winner) : null,
+    player: { ...state.opponent, id: 'PLAYER' },
+    opponent: { ...state.player, id: 'OPPONENT' },
+  };
+};
+
+/** Ends the active side's turn and starts the other side's (draw up to five). No CPU plays. */
+export const passTurn = (current: FMMatchState): FMActionResult => {
+  const state = cloneState(current);
+  if (state.isGameOver) return { state, success: false, message: 'O duelo acabou.' };
+  pushLog(state, `${sidePlayer(state, state.activeSide).nickname} encerrou o turno.`);
+  startTurn(state, otherSide(state.activeSide));
+  return { state, success: true, message: `Vez de ${sidePlayer(state, state.activeSide).nickname}.` };
 };
 
 export const restartForbiddenMemoriesMatch = (state: FMMatchState, playerDeck?: CardData[]): FMMatchState =>

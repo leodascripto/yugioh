@@ -123,6 +123,15 @@ Fonte: `notes/ai-hard-mode-research.md` de krystalgamer/Yu-Gi-Oh-Forbidden-Memor
 - **Magias**: valores do FM (Sparks 50, Hinotama 100, Final Flame 200, Ookazi 500, Tremendous Fire 1000; Mooyan Curry 200, Red Medicine 500, Goblin's Secret Remedy 1000, Soul of the Pure 2000, Dian Keto 5000), Raigeki, Dark Hole, Harpie's Feather Duster, Dragon Capture Jar, Crush Card (ATK impresso 1500+) e as remoções por tipo (Warrior Elimination, Eternal Rest, Stain Storm, Eradicating Aerosol, Breath of Light, Eternal Draught).
 - **IA**: a busca de fusões considera equipamentos; a estratégia C equipa direto quando a fileira de trás está cheia; na fase de campo um equipamento baixado vai para o primeiro monstro em que serve; atrás no placar a ordem é remoção por tipo, Crush Card, Raigeki, armadilha (Widespread Ruin primeiro, Fake Trap por último), Dark Hole; Raigeki quando há ameaça e o jogador tem pelo menos tantos monstros; Feather Duster quando o jogador tem fileira de trás, com a porcentagem de segurar do duelista.
 
+### Prêmios só com deck próprio e cartas ganhas (sétima etapa)
+
+- **Deck próprio**: o deck inicial FM e os decks montados pelo jogador. Os decks prontos do Yugi e do Kaiba são emprestados (`BORROWED_DECK_IDS` em `deckStorage.ts`): vencer com eles conta no histórico, mas não rende Star Chips nem carta. A tela de escolha mostra o deck ativo e se ele rende prêmio.
+- **Carta ganha** (`drops.ts`): na vitória com deck próprio, uma carta sorteada do pool de drop do rival, com os pesos originais (de 2048) da tabela `droppool` de sg4e/YGOFM-gamedata (MIT, exportada para `data/fm-drops.json` por `scripts/import-fm-gamedata.ts`): S/A-POW usa SAPow, B/C/D usa BCD, S/A-TEC usa SATec. A carta vai para o baú e aparece na tela de resultado.
+- **Deck de 40 cartas**: o construtor exige exatamente 40 cartas, como no FM (antes aceitava até 60, e o motor só usava as 40 primeiras).
+- **Baú só com cartas do FM**: um jogador novo começa só com o deck inicial; cartas entram apenas por vitória (drop) ou compra. Saves antigos perdem exatamente as cópias do Yugi e do Kaiba que tinham ganhado no início (`collectionVersion` 2); o que foi comprado fica. Um deck só é "próprio" se todas as cópias estão no baú, e clonar o deck do Yugi ou do Kaiba mantém só as cartas que o baú tem.
+- **16 duelistas**: entram Heishin, Bandit Keith, Shadi, Yami Bakura, Isis, Kaiba, Mage Soldier e Ocean Mage, com os pools "Deck" e de drop de sg4e e o perfil de IA da tabela da pesquisa (Heishin lê cartas viradas, como o Pegasus).
+- **Fusões por carta**: a tabela de fusões é a lista do próprio jogo carta a carta, então as regras de "fêmea", "pássaro" etc. já valem (ex.: Harpie Lady e Mystical Elf, de tipos diferentes, viram Nekogal #2 com qualquer Beast).
+
 ## Próxima tarefa para Claude Code
 
 Implementar somente as mecânicas de Guardian Stars e fusão no núcleo `src/duel/forbidden-memories/`, preservando a API existente e adicionando testes de regressão. Não reimplementar turnos, zonas, combate ou UI. Ver `docs/CLAUDE_FUSION_STARS_HANDOFF.md`.

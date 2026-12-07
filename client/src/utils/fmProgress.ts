@@ -4,6 +4,8 @@ import { findFMCardFor, getFMCardById, type FMCardRecord } from '@duel/forbidden
 import type { FMRankLetter, FMRankResult, FMRankStyle } from '@duel/forbidden-memories/rank';
 import { addToChest, FM_STARCHIP_MAX, purchaseCard, type FMChest, type FMPurchaseResult } from '@duel/forbidden-memories/shop';
 import { generateFMStarterDeck } from '@duel/forbidden-memories/starter-deck';
+import { rollFMDrop } from '@duel/forbidden-memories/drops';
+import type { FMDuelistId } from '@duel/forbidden-memories/duelist-decks';
 
 /** Per-opponent Free Duel record. */
 export interface FMDuelistRecord {
@@ -24,7 +26,25 @@ export interface FMProgress {
   chest: FMChest;
   /** FM card ids of this player's random starter deck (dealt once). */
   starterDeck: number[];
+  /** 2: the chest no longer starts with the Yugi and Kaiba deck cards. */
+  collectionVersion?: number;
+  /** When each card last came into the chest (won or bought), by FM card id. Starter cards have none. */
+  acquired?: Record<string, FMAcquisition>;
 }
+
+/** Last time a card came into the chest, and how. */
+export interface FMAcquisition {
+  /** Milliseconds since epoch. */
+  at: number;
+  source: 'won' | 'bought';
+}
+
+const markAcquired = (
+  acquired: FMProgress['acquired'],
+  card: FMCardRecord,
+  source: FMAcquisition['source'],
+  at: number
+): Record<string, FMAcquisition> => ({ ...(acquired ?? {}), [String(card.id)]: { at, source } });
 
 const storageKey = (nickname?: string): string => {
   const clean = nickname && nickname.trim() ? nickname.trim().toLowerCase() : 'guest';
@@ -39,11 +59,27 @@ const toFMRecords = (cards: CardData[]): FMCardRecord[] =>
     return record ? [record] : [];
   });
 
-/** A new player's chest: the random starter deck plus the FM cards of the Yugi and Kaiba decks. */
-const createInitialCollection = (seed: number): Pick<FMProgress, 'chest' | 'starterDeck'> => {
+const COLLECTION_VERSION = 2;
+
+/** A new player's chest: only the random starter deck, as in Forbidden Memories. */
+const createInitialCollection = (seed: number): Pick<FMProgress, 'chest' | 'starterDeck' | 'collectionVersion'> => {
   const starter = generateFMStarterDeck(seed);
-  const chest = addToChest({}, [...starter, ...toFMRecords(createYugiDeck()), ...toFMRecords(createKaibaDeck())]);
-  return { chest, starterDeck: starter.map((card) => card.id) };
+  return { chest: addToChest({}, starter), starterDeck: starter.map((card) => card.id), collectionVersion: COLLECTION_VERSION };
+};
+
+/**
+ * Older saves started the chest with the Yugi and Kaiba deck cards. Those exact
+ * copies are taken out; cards bought or won on top of them stay.
+ */
+const removeBorrowedStartingCards = (chest: FMChest): FMChest => {
+  const next = { ...chest };
+  for (const card of [...toFMRecords(createYugiDeck()), ...toFMRecords(createKaibaDeck())]) {
+    const key = String(card.id);
+    if (!next[key]) continue;
+    next[key] -= 1;
+    if (next[key] <= 0) delete next[key];
+  }
+  return next;
 };
 
 const newSeed = (): number => Math.floor(Math.random() * 0x7fffffff) || 1;
@@ -72,17 +108,43 @@ export const loadFMProgress = (nickname?: string, seed: number = newSeed()): FMP
     // Saves from before the shop only knew the balance, which was all earned.
     earnedStarchips: Number.isFinite(parsed.earnedStarchips) ? Number(parsed.earnedStarchips) : starchips,
     duels: parsed.duels && typeof parsed.duels === 'object' ? parsed.duels : {},
-    ...(hasCollection ? { chest: parsed.chest as FMChest, starterDeck: parsed.starterDeck as number[] } : createInitialCollection(seed)),
+    ...(parsed.acquired && typeof parsed.acquired === 'object' ? { acquired: parsed.acquired } : {}),
+    ...(hasCollection
+      ? {
+          chest: parsed.collectionVersion === COLLECTION_VERSION ? (parsed.chest as FMChest) : removeBorrowedStartingCards(parsed.chest as FMChest),
+          starterDeck: parsed.starterDeck as number[],
+          collectionVersion: COLLECTION_VERSION,
+        }
+      : createInitialCollection(seed)),
   };
-  if (!hasCollection) saveFMProgress(nickname, progress);
+  if (!hasCollection || parsed.collectionVersion !== COLLECTION_VERSION) saveFMProgress(nickname, progress);
   return progress;
 };
 
 export const getDuelistRecord = (progress: FMProgress, duelistId: string): FMDuelistRecord =>
   progress.duels[duelistId] ?? { wins: 0, losses: 0, bestRank: null };
 
-/** Adds one finished duel; a win adds the rank's Star Chips. Returns the saved progress. */
-export const recordFMDuel = (nickname: string | undefined, duelistId: string, rank: FMRankResult | null): FMProgress => {
+/** What a finished duel paid out. */
+export interface FMDuelReward {
+  starchips: number;
+  /** Card won (goes to the chest), or null. */
+  card: FMCardRecord | null;
+  /** False when the duel was played with a prebuilt deck (Yugi or Kaiba): no rewards. */
+  ownDeck: boolean;
+}
+
+/**
+ * Adds one finished duel. A win with the player's own deck (the starter deck or
+ * one they built) pays the rank's Star Chips and one card from the opponent's
+ * drop pool, as in Forbidden Memories; a win with a prebuilt deck only counts
+ * for the record. `random` is for tests.
+ */
+export const recordFMDuel = (
+  nickname: string | undefined,
+  duelistId: string,
+  rank: FMRankResult | null,
+  options: { ownDeck: boolean; random?: () => number; now?: number } = { ownDeck: true }
+): { progress: FMProgress; reward: FMDuelReward } => {
   const progress = loadFMProgress(nickname);
   const record = { ...getDuelistRecord(progress, duelistId) };
   if (rank) {
@@ -94,26 +156,36 @@ export const recordFMDuel = (nickname: string | undefined, duelistId: string, ra
   } else {
     record.losses += 1;
   }
-  const prize = rank?.starchips ?? 0;
+  const paid = Boolean(rank && options.ownDeck);
+  const prize = paid ? rank!.starchips : 0;
+  const card = paid ? rollFMDrop(duelistId as FMDuelistId, rank!, options.random) : null;
   const next: FMProgress = {
     ...progress,
     starchips: Math.min(FM_STARCHIP_MAX, progress.starchips + prize),
     earnedStarchips: progress.earnedStarchips + prize,
     duels: { ...progress.duels, [duelistId]: record },
+    chest: card ? addToChest(progress.chest, [card]) : progress.chest,
+    ...(card ? { acquired: markAcquired(progress.acquired, card, 'won', options.now ?? Date.now()) } : {}),
   };
   saveFMProgress(nickname, next);
-  return next;
+  return { progress: next, reward: { starchips: prize, card, ownDeck: options.ownDeck } };
 };
 
 /** Buys one copy of a card into the chest. On success the new progress is saved. */
 export const buyFMCard = (
   nickname: string | undefined,
-  card: FMCardRecord
+  card: FMCardRecord,
+  now: number = Date.now()
 ): { result: FMPurchaseResult; progress: FMProgress } => {
   const progress = loadFMProgress(nickname);
   const result = purchaseCard(progress.starchips, progress.chest, card);
   if (!result.ok) return { result, progress };
-  const next: FMProgress = { ...progress, starchips: result.balance, chest: result.chest };
+  const next: FMProgress = {
+    ...progress,
+    starchips: result.balance,
+    chest: result.chest,
+    acquired: markAcquired(progress.acquired, card, 'bought', now),
+  };
   saveFMProgress(nickname, next);
   return { result, progress: next };
 };
@@ -122,6 +194,12 @@ export const buyFMCard = (
 export const getOwnedCopies = (progress: FMProgress, card: { id?: string | number; name: string }): number => {
   const record = findFMCardFor(card);
   return record ? progress.chest[String(record.id)] ?? 0 : 0;
+};
+
+/** When a catalog card last came into the chest, or null (starter cards, cards not owned). */
+export const getAcquisition = (progress: FMProgress, card: { id?: string | number; name: string }): FMAcquisition | null => {
+  const record = findFMCardFor(card);
+  return (record && progress.acquired?.[String(record.id)]) || null;
 };
 
 /** The player's starter deck as FM records. */

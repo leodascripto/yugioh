@@ -66,6 +66,15 @@ const equips = db
   .prepare('SELECT EquipId, CardId FROM equipinfo ORDER BY EquipId, CardId')
   .all()
   .map((row) => [Number(row.EquipId), Number(row.CardId)] as const);
+// Card won after a victory: per duelist, one pool per rank band (SAPow, BCD, SATec),
+// weights out of 2048 as on the disc.
+const drops: Record<string, Record<string, [number, number][]>> = {};
+for (const row of db
+  .prepare("SELECT Duelist, PoolType, CardId, CardProbability FROM droppool WHERE PoolType <> 'Deck' AND CardProbability > 0 ORDER BY Duelist, PoolType, CardId")
+  .all()) {
+  const duelist = (drops[String(row.Duelist)] ??= {});
+  (duelist[String(row.PoolType)] ??= []).push([Number(row.CardId), Number(row.CardProbability)]);
+}
 db.close();
 
 for (const [a, b, result] of fusions) {
@@ -77,4 +86,5 @@ for (const [a, b, result] of fusions) {
 writeFileSync(path.join(outDir, 'fm-cards.json'), `${JSON.stringify(cards)}\n`);
 writeFileSync(path.join(outDir, 'fm-fusions.json'), `${JSON.stringify(fusions)}\n`);
 writeFileSync(path.join(outDir, 'fm-equips.json'), `${JSON.stringify(equips)}\n`);
-console.log(`Exported ${cards.length} cards, ${fusions.length} fusion pairs and ${equips.length} equip pairs to ${outDir}`);
+writeFileSync(path.join(outDir, 'fm-drops.json'), `${JSON.stringify(drops)}\n`);
+console.log(`Exported ${cards.length} cards, ${fusions.length} fusion pairs, ${equips.length} equip pairs and drops for ${Object.keys(drops).length} duelists to ${outDir}`);

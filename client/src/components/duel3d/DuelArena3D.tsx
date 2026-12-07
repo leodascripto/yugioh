@@ -65,6 +65,12 @@ export interface DuelArena3DProps {
   isCameraShaking?: boolean;
   /** Optional: always-visible, larger stat labels per monster uid (used by the Forbidden Memories mode). */
   persistentStatLabels?: Record<string, { label: string; subLabel?: string }>;
+  /**
+   * Optional terrain colour (Forbidden Memories mode). Tints the playmat and makes the
+   * scene background transparent, so an HTML terrain layer placed behind the canvas shows
+   * around the board. Cards keep their own colours.
+   */
+  terrainTint?: number | null;
 }
 
 export interface HandCardTransform {
@@ -590,6 +596,19 @@ export function isTacticalPillVisible(
   return hoveredCardUid === cardUid || isAttacker || tacticalTargetUids.includes(cardUid);
 }
 
+const ARENA_BACKGROUND = 0x0c0a09;
+
+/** Tints the playmat with the terrain colour; with a terrain the background turns transparent. */
+const applyTerrainTint = (scene: THREE.Scene, boardTopMat: THREE.MeshStandardMaterial, tint: number | null): void => {
+  if (tint === null) {
+    boardTopMat.color.set(0xffffff);
+    scene.background = new THREE.Color(ARENA_BACKGROUND);
+    return;
+  }
+  boardTopMat.color.set(0xffffff).lerp(new THREE.Color(tint), 0.6);
+  scene.background = null;
+};
+
 export const DuelArena3D: React.FC<DuelArena3DProps> = ({
   playerMonsters,
   playerSpellTraps,
@@ -623,8 +642,12 @@ export const DuelArena3D: React.FC<DuelArena3DProps> = ({
   persistentStatLabels,
   onError,
   isCameraShaking = false,
+  terrainTint = null,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const boardTopMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const terrainTintRef = useRef<number | null>(terrainTint);
+  terrainTintRef.current = terrainTint;
   const [, setRendererType] = useState<RendererBackendType>('WebGL2');
   const [viewportAspect, setViewportAspect] = useState<number>(16 / 9);
   const [hoveredCardUid, setHoveredCardUid] = useState<string | null>(null);
@@ -1219,6 +1242,8 @@ export const DuelArena3D: React.FC<DuelArena3DProps> = ({
       roughness: 0.65,
       metalness: 0.15,
     });
+    boardTopMatRef.current = boardTopMat;
+    applyTerrainTint(scene, boardTopMat, terrainTintRef.current);
     const boardMesh = new THREE.Mesh(boardGeometry, [
       boardSideMat,
       boardSideMat,
@@ -1944,6 +1969,13 @@ export const DuelArena3D: React.FC<DuelArena3DProps> = ({
       }
     };
   }, []);
+
+  // Terrain tint changes after the scene exists.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const boardTopMat = boardTopMatRef.current;
+    if (scene && boardTopMat) applyTerrainTint(scene, boardTopMat, terrainTint);
+  }, [terrainTint]);
 
   // 2. Render 3D Deck Stacks and Aged Bronze Graveyard Pedestals on Board Flanks (x = ±7.25)
   useEffect(() => {

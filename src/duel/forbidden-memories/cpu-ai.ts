@@ -83,6 +83,22 @@ export const CPU_PROFILES: Readonly<Record<string, CpuProfile>> = {
   mai: { window: 10, lpThreshold: 2000, depthA: 3, depthB: 3, holdPercent: 75, blindPercent: 25, seesHidden: false, strongBoard: [15, 15, 70], weakMember: [20, 60, 20] },
   // ID 15: one of the six duelists that read face-down cards.
   pegasus: { window: 16, lpThreshold: 2000, depthA: 3, depthB: 3, holdPercent: 75, blindPercent: 0, seesHidden: true, strongBoard: [30, 30, 40], weakMember: [20, 20, 60] },
+  // ID 8: reads face-down cards.
+  heishin: { window: 20, lpThreshold: 2000, depthA: 2, depthB: 2, holdPercent: 75, blindPercent: 50, seesHidden: true, strongBoard: [30, 40, 30], weakMember: [20, 60, 20] },
+  // ID 12
+  keith: { window: 12, lpThreshold: 2000, depthA: 2, depthB: 2, holdPercent: 50, blindPercent: 50, seesHidden: false, strongBoard: [70, 15, 15], weakMember: [40, 30, 30] },
+  // ID 13
+  shadi: { window: 12, lpThreshold: 3000, depthA: 2, depthB: 2, holdPercent: 50, blindPercent: 25, seesHidden: false, strongBoard: [30, 30, 40], weakMember: [20, 60, 20] },
+  // ID 14
+  bakura: { window: 14, lpThreshold: 2000, depthA: 3, depthB: 3, holdPercent: 75, blindPercent: 25, seesHidden: false, strongBoard: [15, 15, 70], weakMember: [30, 40, 30] },
+  // ID 16
+  isis: { window: 16, lpThreshold: 2000, depthA: 3, depthB: 3, holdPercent: 75, blindPercent: 25, seesHidden: false, strongBoard: [30, 40, 30], weakMember: [10, 60, 30] },
+  // ID 17
+  kaiba: { window: 16, lpThreshold: 2000, depthA: 3, depthB: 3, holdPercent: 75, blindPercent: 50, seesHidden: false, strongBoard: [70, 15, 15], weakMember: [30, 60, 10] },
+  // ID 18
+  magesoldier: { window: 12, lpThreshold: 1000, depthA: 1, depthB: 1, holdPercent: 25, blindPercent: 75, seesHidden: false, strongBoard: [40, 30, 30], weakMember: [30, 30, 40] },
+  // ID 21
+  oceanmage: { window: 14, lpThreshold: 1000, depthA: 2, depthB: 2, holdPercent: 50, blindPercent: 50, seesHidden: false, strongBoard: [30, 40, 30], weakMember: [40, 30, 30] },
 };
 
 export const getCpuProfile = (opponentId: string): CpuProfile => CPU_PROFILES[opponentId] ?? CPU_PROFILES.teana;

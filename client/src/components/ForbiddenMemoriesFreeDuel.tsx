@@ -16,6 +16,7 @@ import {
   getGuardianStarOptions,
   getPlayableHandIndex,
   opponentNextAction,
+  passTurn,
   playCardFromHand,
   playFusion,
   previewBattle,
@@ -32,7 +33,8 @@ import { soundFX } from '../utils/soundFX';
 import { FMCardFace, FMHudStyles, STAR_LABELS_PT } from './forbidden-memories/FMCardFace';
 import { FMDuelistPortrait, FM_SIGNATURE_CARDS } from './forbidden-memories/FMDuelistPortrait';
 import { FMShop } from './forbidden-memories/FMShop';
-import { getDuelistRecord, loadFMProgress, recordFMDuel, type FMDuelistRecord, type FMProgress } from '../utils/fmProgress';
+import { FMTerrainBadge, FMTerrainBanner, FMTerrainField, getTerrainTheme } from './forbidden-memories/FMTerrain';
+import { getDuelistRecord, loadFMProgress, recordFMDuel, type FMDuelReward, type FMDuelistRecord, type FMProgress } from '../utils/fmProgress';
 import type { FMRankCriterion, FMRankResult } from '@duel/forbidden-memories/rank';
 import {
   FMBattleOverlay,
@@ -51,8 +53,25 @@ interface ForbiddenMemoriesFreeDuelProps {
   playerNickname: string;
   playerDeck?: CardData[];
   playerDeckName?: string;
+  /** False for the borrowed Yugi/Kaiba decks: wins then pay no Star Chips or cards. */
+  playerDeckIsOwn?: boolean;
+  /** Why the active deck was replaced for duels (e.g. not 40 cards). */
+  playerDeckNotice?: string;
   onExitToMenu: () => void;
   onHardwareError?: (reason: string) => void;
+  /** Online duel against another person (no CPU, no rewards). */
+  online?: FMOnlineLink;
+}
+
+/** Link between the duel screen and an online room. */
+export interface FMOnlineLink {
+  /** Latest match in the room, already from this player's side; fromSelf when this browser published it. */
+  remote: { view: FMMatchState; version: number; fromSelf: boolean } | null;
+  /** Called with this player's side of the match after each of its moves. */
+  publish: (view: FMMatchState, version: number) => void;
+  /** Short room status for the top bar (code, rival connected or not). */
+  status: string;
+  onLeave: () => void;
 }
 
 const IMAGE_CATALOG = duelistKingdomCatalog as CardData[];
@@ -115,10 +134,13 @@ const PICKER_COLUMNS = 4;
 const DuelistPicker: React.FC<{
   playerNickname: string;
   progress: FMProgress;
+  deckName?: string;
+  deckIsOwn: boolean;
+  deckNotice?: string;
   onChoose: (id: string) => void;
   onOpenShop: () => void;
   onExitToMenu: () => void;
-}> = ({ playerNickname, progress, onChoose, onOpenShop, onExitToMenu }) => {
+}> = ({ playerNickname, progress, deckName, deckIsOwn, deckNotice, onChoose, onOpenShop, onExitToMenu }) => {
   const [focused, setFocused] = useState(0);
   const duelist = FM_DUELISTS[focused];
   const record = getDuelistRecord(progress, duelist.id);
@@ -213,7 +235,13 @@ const DuelistPicker: React.FC<{
               );
             })}
             <p className="col-span-full mt-2 text-[10px] leading-relaxed text-stone-500">
-              Setas para escolher, Enter para duelar. Vitórias rendem Star Chips conforme o rank (S=5, A=4, B=3, C=2, D=1, em POW ou TEC). Gaste na Loja: a carta vai para o baú e entra no deck pelo construtor.
+              Setas para escolher, Enter para duelar. Com o seu próprio deck (o inicial ou um que você montou), cada vitória rende Star Chips conforme o rank (S=5, A=4, B=3, C=2, D=1, em POW ou TEC) e uma carta do rival, sorteada como no FM. Com os decks do Yugi e do Kaiba não há prêmio.
+            </p>
+            {deckNotice && (
+              <p className="col-span-full rounded-lg border border-amber-600/80 bg-amber-950/40 px-3 py-2 text-[11px] font-bold text-amber-200">{deckNotice}</p>
+            )}
+            <p className={`col-span-full rounded-lg border px-3 py-2 text-[11px] font-bold ${deckIsOwn ? 'border-emerald-800/70 bg-emerald-950/30 text-emerald-200' : 'border-rose-800/70 bg-rose-950/30 text-rose-200'}`}>
+              Deck ativo: {deckName ?? 'padrão'} · {deckIsOwn ? 'deck próprio, vitórias rendem Star Chips e cartas' : 'deck emprestado, vitórias não rendem prêmio (ative o deck inicial ou um seu no construtor)'}
             </p>
           </section>
         </div>
@@ -241,23 +269,42 @@ const VICTORY_PT: Record<string, string> = {
   EXODIA: 'Exodia',
 };
 
-const FMDuelResult: React.FC<{
+export const FMDuelResult: React.FC<{
   playerWon: boolean;
   winReason: FMMatchState['winReason'];
   opponentName: string;
   rank: FMRankResult | null;
+  reward: FMDuelReward | null;
   totalStarchips: number;
+  /** Online duel: no rewards, and only the way out. */
+  online?: boolean;
   onRematch: () => void;
   onChooseRival: () => void;
   onMenu: () => void;
-}> = ({ playerWon, winReason, opponentName, rank, totalStarchips, onRematch, onChooseRival, onMenu }) => (
+}> = ({ playerWon, winReason, opponentName, rank, reward, totalStarchips, online = false, onRematch, onChooseRival, onMenu }) => (
   <div className="pointer-events-auto absolute inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm">
     <div className="fm-pop w-full max-w-lg rounded-2xl border border-amber-700/70 bg-[#17110b] p-6 text-center shadow-2xl">
       <p className="text-[10px] font-black uppercase tracking-[0.35em] text-amber-500">Fim de duelo · {opponentName}</p>
       <h2 className="mt-2 font-serif text-3xl font-black text-amber-100">{playerWon ? 'Vitória!' : 'Derrota'}</h2>
       <p className="mt-1 text-sm text-stone-400">{winReason === 'EXODIA' ? 'As cinco peças de Exodia foram reunidas.' : winReason === 'DECK_OUT' ? 'Um duelista não conseguiu completar a mão.' : 'Os pontos de vida de um dos duelistas chegaram a zero.'}</p>
 
-      {rank ? (
+      {reward?.card ? (
+        <div className="mt-4 flex flex-col items-center rounded-xl border-2 border-amber-400/80 bg-gradient-to-b from-[#3a2810] to-[#17110b] p-4 shadow-[0_0_40px_rgba(251,191,36,0.25)]">
+          <p className="text-[11px] font-black uppercase tracking-[0.3em] text-amber-300">Você ganhou uma carta!</p>
+          <div className="fm-pop mt-3"><FMCardFace card={recordToInstance(reward.card, 'duel-drop')} width={150} stars={reward.card.guardianStars} /></div>
+          <p className="mt-3 font-serif text-2xl font-black text-amber-100">{reward.card.name}</p>
+          <p className="font-mono text-xs text-stone-400">{reward.card.type}{reward.card.attack || reward.card.defense ? ` · ${reward.card.attack}/${reward.card.defense}` : ''} · foi para o baú</p>
+        </div>
+      ) : playerWon && reward && !reward.ownDeck ? (
+        <div className="mt-4 rounded-xl border-2 border-rose-700/70 bg-rose-950/40 p-4">
+          <p className="text-[11px] font-black uppercase tracking-[0.25em] text-rose-200">Nenhuma carta ganha</p>
+          <p className="mt-1 text-xs text-rose-100/90">Você venceu com um deck emprestado (Yugi ou Kaiba), que não rende carta nem Star Chips. Ative o seu deck inicial ou um deck que você montou no construtor.</p>
+        </div>
+      ) : null}
+
+      {online ? (
+        <p className="mt-5 rounded-xl border border-sky-900/70 bg-sky-950/30 p-3 text-xs text-sky-100">Duelo online: vale a glória, sem Star Chips nem cartas.</p>
+      ) : rank ? (
         <div className="mt-5 rounded-xl border border-amber-800/60 bg-black/40 p-4">
           <div className="flex items-center justify-center gap-6">
             <div>
@@ -268,7 +315,7 @@ const FMDuelResult: React.FC<{
             <div className="h-14 w-px bg-amber-900/60" />
             <div>
               <p className="text-[9px] font-bold uppercase tracking-widest text-stone-500">Star Chips</p>
-              <p className="flex items-center justify-center gap-1.5 font-mono text-3xl font-black text-amber-100"><StarchipIcon className="h-7 w-7" />+{rank.starchips}</p>
+              <p className="flex items-center justify-center gap-1.5 font-mono text-3xl font-black text-amber-100"><StarchipIcon className="h-7 w-7" />+{reward?.starchips ?? 0}</p>
               <p className="mt-1 font-mono text-[11px] text-stone-400">Total: {totalStarchips}</p>
             </div>
           </div>
@@ -287,9 +334,9 @@ const FMDuelResult: React.FC<{
       )}
 
       <div className="mt-6 flex justify-center gap-2">
-        <button className={actionButton} onClick={onRematch}>Revanche</button>
-        <button className={actionButton} onClick={onChooseRival}>Escolher rival</button>
-        <button className={actionButton} onClick={onMenu}>Menu</button>
+        {!online && <button className={actionButton} onClick={onRematch}>Revanche</button>}
+        {!online && <button className={actionButton} onClick={onChooseRival}>Escolher rival</button>}
+        <button className={actionButton} onClick={onMenu}>{online ? 'Sair da sala' : 'Menu'}</button>
       </div>
     </div>
   </div>
@@ -299,10 +346,16 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
   playerNickname,
   playerDeck,
   playerDeckName,
+  playerDeckIsOwn = false,
+  playerDeckNotice,
   onExitToMenu,
   onHardwareError,
+  online,
 }) => {
-  const [match, setMatch] = useState<FMMatchState | null>(null);
+  const [match, setMatch] = useState<FMMatchState | null>(() => online?.remote?.view ?? null);
+  // Online: highest room version seen, and the last match that came from the room (not to be sent back).
+  const onlineVersion = useRef(online?.remote?.version ?? 0);
+  const remoteMatch = useRef<FMMatchState | null>(online?.remote?.view ?? null);
   const [selectedHandUid, setSelectedHandUid] = useState<string | null>(null);
   const [fusionMode, setFusionMode] = useState(false);
   const [fusionQueue, setFusionQueue] = useState<string[]>([]);
@@ -317,7 +370,7 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
   const [battle, setBattle] = useState<BattleOverlayData | null>(null);
   const [progress, setProgress] = useState<FMProgress>(() => loadFMProgress(playerNickname));
   const [shopOpen, setShopOpen] = useState(false);
-  const [duelResult, setDuelResult] = useState<{ matchId: string; rank: FMRankResult | null } | null>(null);
+  const [duelResult, setDuelResult] = useState<{ matchId: string; rank: FMRankResult | null; reward: FMDuelReward } | null>(null);
 
   // 3D arena animation inputs (the arena already implements these effects).
   const [slamZone, setSlamZone] = useState<{ isPlayer: boolean; zoneIndex: number } | null>(null);
@@ -337,10 +390,16 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
   // Record each finished duel once (Star Chips go to the local ranking).
   useEffect(() => {
     if (!match?.isGameOver || duelResult?.matchId === match.matchId) return;
+    if (online) {
+      // Online duels pay nothing: nobody can farm Star Chips or cards with a friend.
+      setDuelResult({ matchId: match.matchId, rank: null, reward: { starchips: 0, card: null, ownDeck: true } });
+      return;
+    }
     const rank = getMatchRank(match);
-    setProgress(recordFMDuel(playerNickname, match.opponentId, rank));
-    setDuelResult({ matchId: match.matchId, rank });
-  }, [match, duelResult, playerNickname]);
+    const recorded = recordFMDuel(playerNickname, match.opponentId, rank, { ownDeck: playerDeckIsOwn });
+    setProgress(recorded.progress);
+    setDuelResult({ matchId: match.matchId, rank, reward: recorded.reward });
+  }, [match, duelResult, playerNickname, playerDeckIsOwn, online]);
 
   const viewport = useViewport();
   const hudW = viewport.w / DUEL_HUD_ZOOM;
@@ -407,6 +466,32 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
       soundFX.playHeal();
     }
   };
+
+  // Online: apply the rival's moves as they arrive (own echoes are skipped by version).
+  useEffect(() => {
+    const remote = online?.remote;
+    if (!remote || remote.version <= onlineVersion.current) return;
+    onlineVersion.current = remote.version;
+    if (remote.fromSelf && match) return;
+    remoteMatch.current = remote.view;
+    if (match) commit(remote.view, match);
+    else setMatch(remote.view);
+    if (remote.view.activeSide === 'PLAYER' && match?.activeSide !== 'PLAYER') {
+      resetSelection();
+      setMessage('Sua vez! Escolha uma carta da mão.');
+    } else if (remote.view.activeSide !== 'PLAYER') {
+      setMessage(`Vez de ${remote.view.opponent.nickname}...`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online?.remote]);
+
+  // Online: publish every local change of the match.
+  useEffect(() => {
+    if (!online || !match || match === remoteMatch.current) return;
+    onlineVersion.current += 1;
+    online.publish(match, onlineVersion.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match]);
 
   /** Shows a sprung trap face-up for a moment. Returns true when it destroyed the attacker. */
   const showTrap = async (trap: CardInstance, ownerName: string): Promise<boolean> => {
@@ -604,6 +689,14 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
 
   const handleEndTurn = async () => {
     if (!match || busy) return;
+    if (online) {
+      const passed = passTurn(match);
+      if (!passed.success) { setMessage(passed.message); return; }
+      resetSelection();
+      commit(passed.state, match, { destruction: false });
+      setMessage(`Vez de ${match.opponent.nickname}...`);
+      return;
+    }
     const began = startOpponentTurn(match);
     if (!began.success) { setMessage(began.message); return; }
     setBusy(true);
@@ -761,10 +854,13 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
   };
 
   if (!match) {
+    if (online) {
+      return <div className="flex h-[100dvh] w-full items-center justify-center bg-[#080706] font-serif text-lg text-amber-200">Preparando o duelo online...</div>;
+    }
     if (shopOpen) {
       return <FMShop nickname={playerNickname} progress={progress} onProgress={setProgress} onBack={() => setShopOpen(false)} />;
     }
-    return <DuelistPicker playerNickname={playerNickname} progress={progress} onChoose={startMatch} onOpenShop={() => setShopOpen(true)} onExitToMenu={onExitToMenu} />;
+    return <DuelistPicker playerNickname={playerNickname} progress={progress} deckName={playerDeckName} deckIsOwn={playerDeckIsOwn} deckNotice={playerDeckNotice} onChoose={startMatch} onOpenShop={() => setShopOpen(true)} onExitToMenu={onExitToMenu} />;
   }
 
   const handIndices = handIndicesForPlay();
@@ -816,7 +912,9 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
     <div className="ygo-duel-screen relative h-[100dvh] w-full overflow-hidden bg-[#080706] text-stone-100">
       <FMHudStyles />
       <div className="absolute inset-x-0" style={{ top: Math.round(TOP_BAR_HEIGHT * DUEL_HUD_ZOOM), bottom: Math.max(0, Math.round(handHeight * DUEL_HUD_ZOOM) - 96) }}>
+        <FMTerrainField terrain={match.terrain} />
         <DuelArena3D
+          terrainTint={getTerrainTheme(match.terrain)?.board ?? null}
           playerMonsters={match.player.monsterZones}
           playerSpellTraps={match.player.spellTrapZones}
           opponentMonsters={match.opponent.monsterZones}
@@ -860,21 +958,24 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
             <span className="text-stone-600">vs</span>
             <span className="truncate font-serif font-black text-rose-200">{match.opponent.nickname}</span>
             <span className="ml-2 hidden rounded border border-amber-900/60 bg-black/40 px-1.5 py-0.5 text-[9px] text-stone-300 sm:inline">
-              Turno {match.turn} · {match.activeSide === 'PLAYER' ? 'Sua vez' : 'Vez do rival'} · Terreno: {match.terrain || 'Normal'}
+              Turno {match.turn} · {match.activeSide === 'PLAYER' ? 'Sua vez' : 'Vez do rival'} · Terreno: {getTerrainTheme(match.terrain)?.label ?? 'Normal'}
             </span>
+            {online && <span className="ml-2 rounded border border-sky-800/70 bg-sky-950/50 px-1.5 py-0.5 text-[9px] font-bold text-sky-200">{online.status}</span>}
           </div>
         </div>
         <div className="flex items-center gap-3 sm:gap-5">
           <FMLifePoints value={match.player.lifePoints} label="Seu LP" tone="player" />
           <FMLifePoints value={match.opponent.lifePoints} label="LP rival" tone="rival" />
-          <button className={`${actionButton} px-2 py-1 text-[9px]`} onClick={onExitToMenu}>Sair</button>
+          <button className={`${actionButton} px-2 py-1 text-[9px]`} onClick={online ? online.onLeave : onExitToMenu}>Sair</button>
         </div>
       </div>
 
       {/* Card detail panel */}
-      <div className="pointer-events-auto absolute left-2 top-[64px] z-20 hidden w-[204px] md:block sm:left-4">
+      <div className="pointer-events-auto absolute left-2 top-[64px] z-20 hidden w-[204px] flex-col gap-2 md:flex sm:left-4">
+        <FMTerrainBadge terrain={match.terrain} />
         <FMCardDetail data={detail} />
       </div>
+      <FMTerrainBanner terrain={match.terrain} />
 
       {/* Duel log */}
       <div className="pointer-events-auto absolute right-3 top-[66px] z-20 hidden max-h-[30%] w-56 overflow-y-auto rounded-lg border border-amber-900/50 bg-black/65 p-2 text-[10px] backdrop-blur lg:block">
@@ -947,10 +1048,12 @@ export const ForbiddenMemoriesFreeDuel: React.FC<ForbiddenMemoriesFreeDuelProps>
           winReason={match.winReason}
           opponentName={match.opponent.nickname}
           rank={duelResult?.matchId === match.matchId ? duelResult.rank : null}
+          reward={duelResult?.matchId === match.matchId ? duelResult.reward : null}
           totalStarchips={progress.starchips}
+          online={Boolean(online)}
           onRematch={handleRestart}
           onChooseRival={() => setMatch(null)}
-          onMenu={onExitToMenu}
+          onMenu={online ? online.onLeave : onExitToMenu}
         />
       )}
       </div>

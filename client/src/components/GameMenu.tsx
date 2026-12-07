@@ -15,7 +15,6 @@ import {
   LogoutIcon,
   ChevronRightIcon,
   MillenniumEyeIcon,
-  LockIcon,
   StarIcon,
   BotIcon,
 } from './icons/HudIcons';
@@ -30,6 +29,8 @@ interface GameMenuProps {
   onProfileUpdated?: (profile: UserProfileModel) => void;
   onPlayVsBot: () => void;
   onOpenDeckBuilder: () => void;
+  /** Online Forbidden Memories duel; the option stays locked without it. */
+  onPlayOnline?: () => void;
   onLogout: () => void;
 }
 
@@ -43,6 +44,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   onProfileUpdated,
   onPlayVsBot,
   onOpenDeckBuilder,
+  onPlayOnline,
   onLogout,
 }) => {
   const [settings, setSettings] = useState<UserSettings>(() => getUserSettings(userNickname));
@@ -153,34 +155,35 @@ export const GameMenu: React.FC<GameMenuProps> = ({
           </button>
 
           {/* Opção 2: Duelo Online (PvP) */}
-          <div className="w-full p-[clamp(7px,1.6vh,16px)] rounded-xl sm:rounded-2xl bg-[#141210]/80 border border-stone-800/80 flex items-center justify-between gap-2 text-left opacity-60">
+          <button
+            onClick={() => { soundtrackManager.unlockAudioContext(); onPlayOnline?.(); }}
+            disabled={!onPlayOnline}
+            className="w-full p-[clamp(7px,1.6vh,16px)] rounded-xl sm:rounded-2xl bg-gradient-to-r from-sky-950/40 via-[#1c1917] to-[#141210] border-2 border-sky-700/70 hover:border-sky-400 shadow-[0_4px_25px_rgba(0,0,0,0.85)] transition-all duration-200 group flex items-center justify-between gap-2 text-left cursor-pointer transform hover:-translate-y-0.5 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+          >
             <div className="flex items-center space-x-[clamp(8px,1.4vw,14px)] min-w-0">
-              <div className="w-[clamp(32px,6.2vh,54px)] h-[clamp(32px,6.2vh,54px)] rounded-xl bg-[#1c1917] border border-stone-800 flex items-center justify-center text-stone-500 shrink-0">
+              <div className="w-[clamp(32px,6.2vh,54px)] h-[clamp(32px,6.2vh,54px)] rounded-xl bg-[#1c1917] border border-sky-800 flex items-center justify-center text-sky-300 shrink-0">
                 <PvPIcon className="w-[clamp(16px,3vh,24px)] h-[clamp(16px,3vh,24px)]" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <h2 className="text-[clamp(11px,2.1vh,16px)] font-bold text-stone-400 font-serif tracking-wide truncate">
+                  <h2 className="text-[clamp(11px,2.1vh,16px)] font-black text-sky-200 font-serif tracking-wide truncate">
                     {isPt ? 'Duelo Online (PvP)' : 'Online Duel (PvP)'}
                   </h2>
-                  <span className="px-1.5 py-0.5 rounded text-[clamp(7.5px,1.25vh,9px)] font-mono font-black uppercase tracking-wider bg-stone-800 text-stone-400 border border-stone-700 shrink-0">
-                    {isPt ? 'EM BREVE' : 'SOON'}
+                  <span className="px-1.5 py-0.5 rounded text-[clamp(7.5px,1.25vh,9px)] font-mono font-black uppercase tracking-wider bg-sky-500 text-stone-950 shrink-0">
+                    {isPt ? 'NOVO' : 'NEW'}
                   </span>
                 </div>
-                <p className="text-[clamp(9px,1.45vh,12px)] text-stone-500 mt-0.5 line-clamp-1">
+                <p className="text-[clamp(9px,1.45vh,12px)] text-stone-300/80 mt-0.5 line-clamp-1">
                   {isPt
-                    ? 'Partidas competitivas em tempo real contra outros duelistas.'
-                    : 'Real-time competitive matches against other duelists.'}
+                    ? 'Crie uma sala, mande o código e duele com um amigo no estilo Forbidden Memories.'
+                    : 'Create a room, share the code and duel a friend Forbidden Memories-style.'}
                 </p>
               </div>
             </div>
-            <span
-              className="text-stone-500 flex items-center gap-1 font-mono text-[9px] font-bold pr-0.5 shrink-0"
-              title={isPt ? 'Bloqueado' : 'Locked'}
-            >
-              <LockIcon className="w-3.5 h-3.5" />
+            <span className="text-sky-300 group-hover:translate-x-1.5 transition-transform pr-0.5 shrink-0">
+              <ChevronRightIcon className="w-[clamp(14px,2.4vh,20px)] h-[clamp(14px,2.4vh,20px)]" />
             </span>
-          </div>
+          </button>
 
           {/* Opção 3: Construtor de Decks */}
           <button
